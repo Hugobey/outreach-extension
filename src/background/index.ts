@@ -1,0 +1,219 @@
+import { extensionChrome, getAuthToken, removeCachedToken, type QueueCommand } from "../lib/auth.ts";
+import { buildRawMessage } from "../lib/mime.ts";
+import { classifyGmailFailure, findSentMessage, GoogleApiError, sendRaw } from "../lib/google.ts";
+import { reduceQueue, summarize, type QueueEvent } from "../lib/queue.ts";
+import { loadState, saveState } from "../lib/storage.ts";
+import type { PersistedState, QueueSnapshot } from "../lib/types.ts";
+
+const ALARM = "mg-queue";
+let working = false;
+
+function view(state: PersistedState): QueueSnapshot {
+  return { campaign: state.campaign, queue: state.queue, settings: state.settings, suppression: state.suppression };
+}
+
+function merge(state: PersistedState, snapshot: QueueSnapshot): PersistedState {
+  const updates = new Map((snapshot.campaign?.prospects ?? []).map((prospect) => [prospect.id, prospect]));
+  const campaign = state.campaign
+    ? {
+        ...state.campaign,
+        prospects: state.campaign.prospects.map((prospect) => {
+          const next = updates.get(prospect.id);
+          if (!next) return prospect;
+          return {
+            ...prospect,
+            send: next.send,
+            attempts: next.attempts,
+            gmailMessageId: next.gmailMessageId,
+            error: next.error,
+            errorClass: next.errorClass,
+            retryable: next.retryable,
+            review: next.review,
+          };
+        }),
+      }
+    : snapshot.campaign;
+  let history = state.history;
+  if (campaign && state.queue.running && !snapshot.queue.running) {
+    const counts = summarize(campaign);
+    history = [{ id: campaign.id, at: Date.now(), sourceLabel: campaign.sourceLabel, ...counts }, ...state.history.filter((item) => item.id !== campaign.id)].slice(0, 20);
+  }
+  return { ...state, campaign, queue: snapshot.queue, history };
+}
+
+async function commit(state: PersistedState, event: QueueEvent): Promise<PersistedState> {
+  const next = merge(state, reduceQueue(view(state), event));
+  await saveState(next);
+  return next;
+}
+
+function schedule(when: number): void {
+  const chromeApi = extensionChrome();
+  if (!when || !chromeApi?.alarms) return;
+  chromeApi.alarms.create(ALARM, { when: Math.max(Date.now() + 1000, when) });
+}
+
+function explain(errorClass: ReturnType<typeof classifyGmailFailure>, fallback: string): string {
+  if (errorClass === "auth") return "Authentication expired.";
+  if (errorClass === "permission") return "Gmail refused permission for this send.";
+  if (errorClass === "rate_limit") return "Gmail asked the queue to slow down.";
+  if (errorClass === "invalid_recipient") return "The recipient was rejected.";
+  if (errorClass === "temporary") return "Gmail returned a temporary error.";
+  return fallback.slice(0, 180) || "The send failed.";
+}
+
+async function dispatchOne(state: PersistedState): Promise<void> {
+  let currentState = await commit(state, { type: "tick", now: Date.now() });
+  const prospect = currentState.campaign?.prospects.find((item) => item.send === "sending");
+  if (!prospect || !currentState.campaign) {
+    if (currentState.queue.running && !currentState.queue.paused) schedule(currentState.queue.nextSendAt || Date.now() + 1000);
+    return;
+  }
+
+  if (currentState.campaign.mode !== "live") {
+    await commit(currentState, { type: "stop", now: Date.now() });
+    return;
+  }
+
+  try {
+    const token = await getAuthToken(false);
+    if (prospect.attempts > 1) {
+      const existing = await findSentMessage(token, prospect.messageHeaderId);
+      if (existing) {
+        currentState = await commit(currentState, { type: "resolved-sent", id: prospect.id, gmailId: existing, now: Date.now() });
+        if (currentState.queue.running && !currentState.queue.paused) schedule(currentState.queue.nextSendAt || Date.now() + 1000);
+        return;
+      }
+    }
+    const sent = await sendRaw(
+      token,
+      buildRawMessage({
+        to: prospect.to,
+        subject: prospect.subject,
+        body: prospect.body,
+        messageId: prospect.messageHeaderId,
+        campaignKey: `${currentState.campaign.id}:${prospect.id}`,
+      }),
+    );
+    if (!sent.id) {
+      currentState = await commit(currentState, { type: "unknown", id: prospect.id, message: "Gmail returned no message id.", now: Date.now() });
+    } else {
+      currentState = await commit(currentState, { type: "sent", id: prospect.id, gmailId: sent.id, now: Date.now() });
+    }
+  } catch (error) {
+    if (error instanceof GoogleApiError) {
+      const errorClass = classifyGmailFailure(error.status, error.message);
+      if (errorClass === "auth") {
+        try {
+          await removeCachedToken(await getAuthToken(false));
+        } catch {
+          // The cached token is already unusable.
+        }
+      }
+      currentState = await commit(currentState, {
+        type: "failed",
+        id: prospect.id,
+        errorClass,
+        message: explain(errorClass, error.message),
+        now: Date.now(),
+        retryAfterMs: error.retryAfterMs,
+      });
+    } else {
+      currentState = await commit(currentState, {
+        type: "unknown",
+        id: prospect.id,
+        message: "The request ended without a confirmed result.",
+        now: Date.now(),
+      });
+    }
+  }
+
+  if (currentState.queue.running && !currentState.queue.paused) schedule(currentState.queue.nextSendAt || Date.now() + 1000);
+}
+
+async function pump(): Promise<void> {
+  if (working) return;
+  working = true;
+  try {
+    const state = await loadState();
+    const interrupted = state.campaign?.prospects.find((prospect) => prospect.send === "sending");
+    if (interrupted) {
+      await commit(state, {
+        type: "unknown",
+        id: interrupted.id,
+        message: "The browser interrupted this send before Gmail confirmed it.",
+        now: Date.now(),
+      });
+      return;
+    }
+    if (!state.queue.running || state.queue.paused) return;
+    if (state.queue.nextSendAt && Date.now() + 250 < state.queue.nextSendAt) {
+      schedule(state.queue.nextSendAt);
+      return;
+    }
+    await dispatchOne(state);
+  } finally {
+    working = false;
+  }
+}
+
+async function resolve(id: string): Promise<{ ok: boolean; error?: string }> {
+  const state = await loadState();
+  const prospect = state.campaign?.prospects.find((item) => item.id === id);
+  if (!prospect) return { ok: false, error: "That prospect is no longer in the campaign." };
+  if (state.campaign?.mode !== "live") {
+    await commit(state, { type: "resolved-absent", id, now: Date.now() });
+    return { ok: true };
+  }
+  try {
+    const token = await getAuthToken(false);
+    const existing = await findSentMessage(token, prospect.messageHeaderId);
+    await commit(
+      state,
+      existing
+        ? { type: "resolved-sent", id, gmailId: existing, now: Date.now() }
+        : { type: "resolved-absent", id, now: Date.now() },
+    );
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Could not check Sent." };
+  }
+}
+
+async function handle(message: QueueCommand): Promise<{ ok: boolean; error?: string }> {
+  const state = await loadState();
+  const now = Date.now();
+  if (message.type === "queue:resolve") return resolve(message.id);
+  if (message.type === "queue:start" && state.campaign?.mode !== "live") {
+    return { ok: false, error: "Sample campaigns stay in this browser and are not delivered." };
+  }
+  const event: QueueEvent =
+    message.type === "queue:start"
+      ? { type: "start", now }
+      : message.type === "queue:pause"
+        ? { type: "pause", now }
+        : message.type === "queue:resume"
+          ? { type: "resume", now }
+          : message.type === "queue:stop"
+            ? { type: "stop", now }
+            : { type: "retry-failed", now };
+  const next = await commit(state, event);
+  if (message.type === "queue:stop") extensionChrome()?.alarms?.clear(ALARM);
+  if (next.queue.running && !next.queue.paused) await pump();
+  return { ok: true };
+}
+
+const chromeApi = extensionChrome();
+chromeApi?.runtime?.onMessage?.addListener((message, _sender, sendResponse) => {
+  void handle(message)
+    .then(sendResponse)
+    .catch((error: unknown) => sendResponse({ ok: false, error: error instanceof Error ? error.message : "Queue error" }));
+  return true;
+});
+
+chromeApi?.alarms?.onAlarm.addListener((alarm) => {
+  if (alarm.name === ALARM) void pump();
+});
+
+void Promise.resolve(chromeApi?.sidePanel?.setPanelBehavior({ openPanelOnActionClick: true })).catch(() => undefined);
+void pump();

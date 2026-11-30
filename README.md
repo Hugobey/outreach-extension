@@ -1,0 +1,65 @@
+# MobileGems Outreach
+
+Chrome extension for reviewing personalized B2B email from a Google Sheet and sending the approved messages through the user's own Gmail account.
+
+The marketing site in the parent folder is a separate package. This directory has its own dependencies, tests, and build.
+
+## Develop
+
+```bash
+cd outreach-extension
+npm install
+npm test
+npm run dev
+```
+
+`npm run dev` opens the full workflow with sample prospects. Sample mode never calls Gmail.
+
+## Load the extension
+
+1. `npm run build`
+2. Open `chrome://extensions`, enable Developer mode, and choose `outreach-extension/dist`.
+3. Pin the extension. The icon opens the side panel.
+
+## Google OAuth
+
+The extension uses `chrome.identity` and a Chrome extension OAuth client. There is no client secret. Do not paste a desktop-client secret into this project.
+
+1. In Google Cloud, enable the Gmail API, Google Sheets API, and Google Drive API.
+2. Create an OAuth client of type **Chrome extension**.
+3. Set the application id to the id shown on `chrome://extensions`.
+4. Copy `oauth.local.example.json` to `oauth.local.json` and paste the client id once. It already ends in `.apps.googleusercontent.com`. Do not add that ending again.
+5. Run `npm run build` again and reload the extension.
+
+`npm run build` deletes `dist` and copies `public/manifest.json`, which keeps the placeholder. Put the client id in `oauth.local.json`. The build writes it back into `dist/manifest.json`. Editing only the file inside `dist` gets wiped.
+
+Scopes:
+
+- `spreadsheets.readonly` reads the tab you choose.
+- `drive.metadata.readonly` lists spreadsheet names, not file contents.
+- `gmail.send` sends as the signed-in user.
+- `gmail.metadata` checks Sent for a message id. It does not read message bodies.
+
+Access tokens stay in Chrome's identity store. They are not written to `chrome.storage` or `localStorage`.
+
+## What the queue does
+
+Sends are sequential. The default gap is 45 seconds plus up to 15 seconds of jitter, with a daily cap of 20. Chrome may not wake a service worker faster than its alarm limit, so the gap cannot be set below 30 seconds.
+
+The gap is there to avoid accidental bursts and to leave room for Gmail quotas. It does not affect inbox placement. A successful API response does not mean the message reached the inbox.
+
+Invalid addresses are never queued. Unverified addresses wait for an explicit setting and a manual approval. Permanent failures are not retried. If a send ends without a message id, the queue pauses and checks Sent before it will try again.
+
+## Templates
+
+Gmail's saved Templates feature has no API. Templates live in the extension. Variables and rules are applied locally. No model rewrites a message while sending.
+
+The default copy follows the maintained MobileGems templates. The archive of previously sent mail is not stored in this repo and is not used as training data.
+
+## Tests
+
+```bash
+npm test
+```
+
+The suite covers column mapping, greeting rules, validation states, duplicate prevention, and Gmail error classes.

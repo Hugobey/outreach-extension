@@ -1,0 +1,130 @@
+import { statusRange } from "./google.ts";
+import { isAppStoreUrl, isPlayStoreUrl } from "./mapping.ts";
+import { messageHeaderId } from "./mime.ts";
+import { personalizeMessage } from "./personalize.ts";
+import { withVariants } from "./style.ts";
+import type { Mapping, PreparedProspect, ReviewStatus, Rule, SendStatus, Settings, SheetData, Template, Validation } from "./types.ts";
+
+export function fieldsFromRow(headers: string[], row: string[], mappings: Mapping[]): Record<string, string> {
+  const fields: Record<string, string> = {};
+  for (const mapping of mappings) {
+    if (mapping.field === "ignore") continue;
+    const index = headers.indexOf(mapping.column);
+    const value = index >= 0 ? (row[index] ?? "").trim() : "";
+    if (mapping.field === "custom") {
+      fields[mapping.customKey] = value;
+      continue;
+    }
+    if (isPlayStoreUrl(value)) {
+      if (!fields.play_store_url) fields.play_store_url = value;
+      continue;
+    }
+    if (isAppStoreUrl(value)) {
+      if (!fields.app_store_url) fields.app_store_url = value;
+      continue;
+    }
+    fields[mapping.field] = value;
+  }
+  return fields;
+}
+
+export function prospectStatusA1(input: {
+  headers: string[];
+  mappings: Mapping[];
+  sheetTitle: string;
+  headerRow: number;
+  rowIndex: number;
+}): string | undefined {
+  const status = input.mappings.find((mapping) => mapping.field === "status");
+  if (!status) return undefined;
+  const columnIndex = input.headers.indexOf(status.column);
+  if (columnIndex < 0) return undefined;
+  return statusRange(input.sheetTitle, input.headerRow, columnIndex, input.rowIndex);
+}
+
+export function outreachLabel(prospect: { send: SendStatus; review: ReviewStatus }): string {
+  if (prospect.send === "sent") return "Sent";
+  if (prospect.send === "failed") return "Failed";
+  if (prospect.send === "unknown") return "Unknown";
+  if (prospect.send === "sending" || prospect.send === "queued") return "Queued";
+  if (prospect.review === "approved") return "Approved";
+  if (prospect.review === "skipped") return "Skipped";
+  if (prospect.review === "invalid") return "Invalid";
+  return "Pending review";
+}
+
+export function writeLocalStatus(sheet: SheetData, mappings: Mapping[], rowIndex: number, label: string): SheetData {
+  const status = mappings.find((mapping) => mapping.field === "status");
+  if (!status) return sheet;
+  const columnIndex = sheet.headers.indexOf(status.column);
+  const index = rowIndex - 1;
+  if (columnIndex < 0 || index < 0 || index >= sheet.rows.length) return sheet;
+  const rows = sheet.rows.map((row, rowNumber) => {
+    if (rowNumber !== index) return row;
+    const next = row.slice();
+    while (next.length <= columnIndex) next.push("");
+    next[columnIndex] = label;
+    return next;
+  });
+  return { ...sheet, rows };
+}
+
+export function buildProspect(input: {
+  campaignId: string;
+  rowIndex: number;
+  headers: string[];
+  row: string[];
+  mappings: Mapping[];
+  template: Template;
+  rules: Rule[];
+  settings: Settings;
+  validation: Validation;
+  suppressed: boolean;
+  sheetTitle: string;
+  headerRow: number;
+}): PreparedProspect {
+  const raw = fieldsFromRow(input.headers, input.row, input.mappings);
+  raw.sender_name = input.settings.senderName.trim();
+  const template = withVariants(input.template);
+  const rendered = personalizeMessage(input.template.subject, input.template.body, raw, input.rules, template.variants);
+  const id = `row-${input.rowIndex}`;
+  const warnings: string[] = [];
+  if (!raw.sender_name) warnings.push("The sign-off has no name yet.");
+  if (input.validation.status === "unverified") warnings.push("This mailbox could not be verified.");
+  if (input.suppressed) warnings.push("This address is on the suppression list.");
+  return {
+    id,
+    rowIndex: input.rowIndex,
+    fields: rendered.context,
+    to: (rendered.context.email ?? "").trim(),
+    subject: rendered.subject,
+    body: rendered.body,
+    edited: false,
+    validation: input.validation,
+    suppressed: input.suppressed,
+    review: "pending",
+    send: "idle",
+    retryable: false,
+    attempts: 0,
+    gmailMessageId: "",
+    messageHeaderId: messageHeaderId(input.campaignId, id),
+    error: "",
+    errorClass: "",
+    warnings,
+    statusA1: prospectStatusA1({
+      headers: input.headers,
+      mappings: input.mappings,
+      sheetTitle: input.sheetTitle,
+      headerRow: input.headerRow,
+      rowIndex: input.rowIndex,
+    }),
+  };
+}
+
+export function withLink(value: string): string {
+  const text = value.trim();
+  if (!text) return "";
+  if (/^https?:\/\//i.test(text)) return text;
+  if (text.includes("@")) return "";
+  return `https://${text}`;
+}

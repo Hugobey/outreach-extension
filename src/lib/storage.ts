@@ -1,0 +1,78 @@
+import { DEFAULT_SETTINGS, DEFAULT_TEMPLATES, LOCKED_RULES } from "./style.ts";
+import type { PersistedState, QueueMeta } from "./types.ts";
+
+export const STORAGE_KEY = "mg-outreach-v1";
+
+export function emptyQueue(): QueueMeta {
+  return { running: false, paused: false, currentId: "", nextSendAt: 0, sentToday: 0, sentTodayOn: "", log: [] };
+}
+
+export function initialState(): PersistedState {
+  return {
+    version: 1,
+    account: null,
+    settings: { ...DEFAULT_SETTINGS },
+    templates: DEFAULT_TEMPLATES.map((template) => ({
+      ...template,
+      variants: template.variants?.map((variant) => ({ ...variant })),
+    })),
+    rules: LOCKED_RULES.map((rule) => ({ ...rule, when: structuredClone(rule.when) })),
+    savedMappings: [],
+    suppression: [],
+    templateId: "intro",
+    sheet: null,
+    mappings: [],
+    campaign: null,
+    queue: emptyQueue(),
+    history: [],
+    step: "connect",
+  };
+}
+
+type StorageArea = {
+  get: (key: string) => Promise<Record<string, unknown>>;
+  set: (items: Record<string, unknown>) => Promise<void>;
+};
+
+function memoryArea(): StorageArea {
+  return {
+    async get(key) {
+      const raw = globalThis.localStorage?.getItem(key);
+      return raw ? { [key]: JSON.parse(raw) as unknown } : {};
+    },
+    async set(items) {
+      const [key, value] = Object.entries(items)[0] ?? [];
+      if (key) globalThis.localStorage?.setItem(key, JSON.stringify(value));
+    },
+  };
+}
+
+function chromeArea(): StorageArea | null {
+  const chromeApi = (globalThis as { chrome?: { runtime?: { id?: string }; storage?: { local?: { get: (key: string, cb: (items: Record<string, unknown>) => void) => void; set: (items: Record<string, unknown>, cb: () => void) => void } } } }).chrome;
+  if (!chromeApi?.runtime?.id || !chromeApi.storage?.local) return null;
+  const local = chromeApi.storage.local;
+  return {
+    get: (key) => new Promise((resolve) => local.get(key, resolve)),
+    set: (items) => new Promise((resolve) => local.set(items, () => resolve())),
+  };
+}
+
+function area(): StorageArea {
+  return chromeArea() ?? memoryArea();
+}
+
+export async function loadState(): Promise<PersistedState> {
+  try {
+    const stored = await area().get(STORAGE_KEY);
+    const value = stored[STORAGE_KEY];
+    if (!value || typeof value !== "object") return initialState();
+    return { ...initialState(), ...(value as PersistedState), version: 1 };
+  } catch {
+    return initialState();
+  }
+}
+
+export async function saveState(state: PersistedState): Promise<void> {
+  const copy = structuredClone(state);
+  await area().set({ [STORAGE_KEY]: copy });
+}

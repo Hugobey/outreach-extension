@@ -1,0 +1,41 @@
+import type { ButtonHTMLAttributes, ReactNode } from "react";
+
+export function Gem() {
+  return (
+    <svg className="gem" viewBox="0 0 32 32" aria-hidden="true">
+      <rect x="1" y="1" width="30" height="30" rx="8" fill="#17191e" stroke="rgba(243,240,232,0.14)" />
+      <path d="M16 6.5 24.5 16 16 25.5 7.5 16Z" fill="#3ddc97" />
+      <path d="M16 6.5 7.5 16 16 16Z" fill="#14966a" />
+    </svg>
+  );
+}
+
+export function Primary(props: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button type="button" className="primary" {...props} />;
+}
+
+export function Quiet(props: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button type="button" className="quiet" {...props} />;
+}
+
+export function TextButton(props: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button type="button" className="text-button" {...props} />;
+}
+
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      {children}
+    </label>
+  );
+}
+
+export function formatDuration(ms: number): string {
+  const minutes = Math.round(ms / 60000);
+  if (minutes < 1) return "under a minute";
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `${hours} h ${rest} min` : `${hours} h`;
+}
