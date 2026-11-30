@@ -1,6 +1,7 @@
 import { extensionChrome, getAuthToken, removeCachedToken, type QueueCommand } from "../lib/auth.ts";
+import { outreachLabel } from "../lib/campaign.ts";
 import { buildRawMessage } from "../lib/mime.ts";
-import { classifyGmailFailure, findSentMessage, GoogleApiError, sendRaw } from "../lib/google.ts";
+import { classifyGmailFailure, findSentMessage, GoogleApiError, sendRaw, writeSheetCell } from "../lib/google.ts";
 import { reduceQueue, summarize, type QueueEvent } from "../lib/queue.ts";
 import { loadState, saveState } from "../lib/storage.ts";
 import type { PersistedState, QueueSnapshot } from "../lib/types.ts";
@@ -47,6 +48,21 @@ async function commit(state: PersistedState, event: QueueEvent): Promise<Persist
   return next;
 }
 
+async function mirrorStatus(state: PersistedState, id: string): Promise<void> {
+  const campaign = state.campaign;
+  if (!campaign || campaign.mode !== "live" || !campaign.spreadsheetId) return;
+  const prospect = campaign.prospects.find((item) => item.id === id);
+  if (!prospect?.statusA1) return;
+  const label = outreachLabel(prospect);
+  if (label === "Queued") return;
+  try {
+    const token = await getAuthToken(false);
+    await writeSheetCell(token, campaign.spreadsheetId, prospect.statusA1, label);
+  } catch {
+    // A sheet update must not change a send that Gmail already accepted.
+  }
+}
+
 function schedule(when: number): void {
   const chromeApi = extensionChrome();
   if (!when || !chromeApi?.alarms) return;
@@ -81,6 +97,7 @@ async function dispatchOne(state: PersistedState): Promise<void> {
       const existing = await findSentMessage(token, prospect.messageHeaderId);
       if (existing) {
         currentState = await commit(currentState, { type: "resolved-sent", id: prospect.id, gmailId: existing, now: Date.now() });
+        await mirrorStatus(currentState, prospect.id);
         if (currentState.queue.running && !currentState.queue.paused) schedule(currentState.queue.nextSendAt || Date.now() + 1000);
         return;
       }
@@ -100,6 +117,7 @@ async function dispatchOne(state: PersistedState): Promise<void> {
     } else {
       currentState = await commit(currentState, { type: "sent", id: prospect.id, gmailId: sent.id, now: Date.now() });
     }
+    await mirrorStatus(currentState, prospect.id);
   } catch (error) {
     if (error instanceof GoogleApiError) {
       const errorClass = classifyGmailFailure(error.status, error.message);
@@ -118,6 +136,7 @@ async function dispatchOne(state: PersistedState): Promise<void> {
         now: Date.now(),
         retryAfterMs: error.retryAfterMs,
       });
+      await mirrorStatus(currentState, prospect.id);
     } else {
       currentState = await commit(currentState, {
         type: "unknown",
@@ -125,6 +144,7 @@ async function dispatchOne(state: PersistedState): Promise<void> {
         message: "The request ended without a confirmed result.",
         now: Date.now(),
       });
+      await mirrorStatus(currentState, prospect.id);
     }
   }
 
@@ -138,12 +158,13 @@ async function pump(): Promise<void> {
     const state = await loadState();
     const interrupted = state.campaign?.prospects.find((prospect) => prospect.send === "sending");
     if (interrupted) {
-      await commit(state, {
+      const next = await commit(state, {
         type: "unknown",
         id: interrupted.id,
         message: "The browser interrupted this send before Gmail confirmed it.",
         now: Date.now(),
       });
+      await mirrorStatus(next, interrupted.id);
       return;
     }
     if (!state.queue.running || state.queue.paused) return;
@@ -168,12 +189,13 @@ async function resolve(id: string): Promise<{ ok: boolean; error?: string }> {
   try {
     const token = await getAuthToken(false);
     const existing = await findSentMessage(token, prospect.messageHeaderId);
-    await commit(
+    const next = await commit(
       state,
       existing
         ? { type: "resolved-sent", id, gmailId: existing, now: Date.now() }
         : { type: "resolved-absent", id, now: Date.now() },
     );
+    await mirrorStatus(next, id);
     return { ok: true };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "Could not check Sent." };

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { personalizeMessage } from "../src/lib/personalize.ts";
-import { LOCKED_RULES } from "../src/lib/style.ts";
-import type { Rule } from "../src/lib/types.ts";
+import { LOCKED_RULES, withVariants } from "../src/lib/style.ts";
+import type { Rule, Template } from "../src/lib/types.ts";
 
 const subject = "A note about {{app_label}}";
 const body = `{{greeting}}
@@ -93,4 +93,71 @@ test("the first matching user rule wins and does not invent a greeting over it",
   ]);
   assert.match(message.body, /Fitness is the category on file/);
   assert.doesNotMatch(message.body, /must not win/);
+});
+
+function variantTemplate(body = `{{greeting}}\n\nHello {{app_label}}.`): Template {
+  return withVariants({ id: "t", name: "T", subject, body });
+}
+
+test("a first name uses the first-name version of one template", () => {
+  const template = variantTemplate();
+  const message = personalizeMessage(subject, template.body, { full_name: "Maya Ellison", company_name: "Northstar Lab", app_name: "Focus", sender_name: "Hugo" }, LOCKED_RULES, template.variants);
+  assert.equal(message.context.name_kind, "first_name");
+  assert.match(message.body, /^Hi Maya,/);
+});
+
+test("a single word in the full name is treated as a first name", () => {
+  const message = render({ full_name: "Maya", company_name: "Northstar Lab" });
+  assert.equal(message.context.name_kind, "first_name");
+  assert.equal(message.context.first_name, "Maya");
+  assert.match(message.body, /^Hi Maya,/);
+});
+
+test("a three-part name keeps the first-name greeting and the last word", () => {
+  const message = render({ full_name: "Maya Ellison Chen", company_name: "Northstar Lab" });
+  assert.equal(message.context.name_kind, "first_name");
+  assert.equal(message.context.last_name, "Chen");
+  assert.match(message.body, /^Hi Maya,/);
+});
+
+test("a last name with no first name uses the last-name version", () => {
+  const template = variantTemplate();
+  const variants = template.variants?.map((item) => (item.kind === "last_name" ? { ...item, body: "Hi {{last_name}},\n\nCustom last." } : item));
+  const message = personalizeMessage(subject, template.body, { last_name: "Ellison", company_name: "Northstar Lab" }, LOCKED_RULES, variants);
+  assert.equal(message.context.name_kind, "last_name");
+  assert.match(message.body, /^Hi Ellison,/);
+  assert.match(message.body, /Custom last/);
+});
+
+test("a company contact and a missing name use different versions", () => {
+  const template = variantTemplate();
+  const company = personalizeMessage(subject, template.body, { full_name: "Northstar Lab", company_name: "Northstar Lab", app_name: "Focus" }, LOCKED_RULES, template.variants);
+  assert.equal(company.context.name_kind, "company");
+  assert.match(company.body, /^Hi Northstar Lab team,/);
+  const missing = personalizeMessage(subject, template.body, { company_name: "Kindred Walks", app_name: "Kindred" }, LOCKED_RULES, template.variants);
+  assert.equal(missing.context.name_kind, "none");
+  assert.match(missing.body, /^Hi,/);
+});
+
+test("a company written in the first-name column is not greeted as a person", () => {
+  const message = render({ first_name: "Northstar Lab", company_name: "Northstar Lab", app_name: "Focus" });
+  assert.equal(message.context.name_kind, "company");
+  assert.match(message.body, /^Hi Northstar Lab team,/);
+});
+
+test("a disabled condition falls back to the base template", () => {
+  const template = variantTemplate();
+  const variants = template.variants?.map((item) => (item.kind === "first_name" ? { ...item, enabled: false, body: "SHOULD NOT APPEAR" } : item));
+  const message = personalizeMessage(subject, template.body, { full_name: "Maya Ellison", company_name: "Northstar" }, LOCKED_RULES, variants);
+  assert.match(message.body, /^Hi Maya,/);
+  assert.doesNotMatch(message.body, /SHOULD NOT APPEAR/);
+});
+
+test("an imported draft without a greeting token stays as written for every condition", () => {
+  const imported = withVariants({ id: "d", name: "D", subject: "Hello", body: "Hello there,\n\nThis is the draft." });
+  const person = personalizeMessage(imported.subject, imported.body, { full_name: "Maya" }, LOCKED_RULES, imported.variants);
+  const company = personalizeMessage(imported.subject, imported.body, { company_name: "Northstar Lab" }, LOCKED_RULES, imported.variants);
+  assert.equal(person.body, "Hello there,\n\nThis is the draft.");
+  assert.equal(company.body, person.body);
+  assert.equal(company.context.name_kind, "none");
 });

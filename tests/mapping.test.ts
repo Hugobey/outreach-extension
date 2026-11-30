@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fieldsFromRow } from "../src/lib/campaign.ts";
+import { fieldsFromRow, prospectStatusA1, writeLocalStatus } from "../src/lib/campaign.ts";
 import { applySavedMapping, assignField, emailGate, extractTable, findSavedMapping, suggestMappings } from "../src/lib/mapping.ts";
 import { AWKWARD_SAMPLE, STANDARD_SAMPLE } from "../src/lib/sample.ts";
 import type { SavedMapping } from "../src/lib/types.ts";
@@ -95,4 +95,45 @@ test("finds the header row under a short preamble", () => {
   ]);
   assert.deepEqual(table.headers, ["Company", "Email"]);
   assert.deepEqual(table.rows, [["Northstar", "maya@northstar.example"]]);
+  assert.equal(table.headerRow, 2);
+});
+
+test("maps Statut and État to outreach status", () => {
+  const french = suggestMappings(
+    ["Email", "Statut"],
+    [["maya@northstar.example", "Pending"], ["ada@pico.example", "Sent"]],
+  );
+  assert.equal(french.find((item) => item.column === "Statut")?.field, "status");
+  const accent = suggestMappings(
+    ["Email", "État"],
+    [["maya@northstar.example", "Approved"], ["ada@pico.example", "Skipped"]],
+  );
+  assert.equal(accent.find((item) => item.column === "État")?.field, "status");
+});
+
+test("addresses the status cell under the real header row and writes only that row", () => {
+  const sheet = {
+    ...STANDARD_SAMPLE,
+    headers: [...STANDARD_SAMPLE.headers, "Statut"],
+    rows: STANDARD_SAMPLE.rows.map((row) => [...row, "Keep"]),
+    headerRow: 2,
+  };
+  const status = {
+    column: "Statut",
+    field: "status" as const,
+    customKey: "status",
+    confidence: 1,
+    ambiguous: false,
+    manual: true,
+    reason: "",
+    samples: [],
+  };
+  assert.equal(
+    prospectStatusA1({ headers: sheet.headers, mappings: [status], sheetTitle: "O'Brien", headerRow: 2, rowIndex: 1 }),
+    "'O''Brien'!G4",
+  );
+  const next = writeLocalStatus(sheet, [status], 2, "Approved");
+  assert.equal(next.rows[1]?.at(-1), "Approved");
+  assert.equal(next.rows[0]?.at(-1), "Keep");
+  assert.equal(next.rows[2]?.at(-1), "Keep");
 });

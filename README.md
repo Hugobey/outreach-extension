@@ -35,10 +35,13 @@ The extension uses `chrome.identity` and a Chrome extension OAuth client. There 
 
 Scopes:
 
-- `spreadsheets.readonly` reads the tab you choose.
+- `spreadsheets` reads the tab you choose and writes the Status column.
 - `drive.metadata.readonly` lists spreadsheet names, not file contents.
 - `gmail.send` sends as the signed-in user.
-- `gmail.metadata` checks Sent for a message id. It does not read message bodies.
+- `gmail.metadata` checks Sent for a message id. It does not read the inbox.
+- `gmail.compose` reads draft subjects and bodies so a Gmail template can be copied in. The original draft is not changed.
+
+Adding these scopes means reloading the extension and connecting again. Stay on the Testing consent screen. Do not publish the OAuth client.
 
 Access tokens stay in Chrome's identity store. They are not written to `chrome.storage` or `localStorage`.
 
@@ -52,7 +55,7 @@ Invalid addresses are never queued. Unverified addresses wait for an explicit se
 
 ## Templates
 
-Gmail's saved Templates feature has no API. Templates live in the extension. Variables and rules are applied locally. No model rewrites a message while sending.
+Gmail's saved Templates feature has no API. Gmail stores them as drafts. The template step can copy a draft into Outreach. The original draft stays in Gmail. Each template has a subject and message for four conditions: first name, last name only, company, and no name. A single word in a full-name column is treated as a first name. A surname-only column has to be mapped to Contact last name. No model rewrites a message while sending.
 
 The default copy follows the maintained MobileGems templates. The archive of previously sent mail is not stored in this repo and is not used as training data.
 

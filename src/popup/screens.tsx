@@ -4,8 +4,8 @@ import { withLink } from "../lib/campaign.ts";
 import { parseSheetUrl } from "../lib/google.ts";
 import { emailGate } from "../lib/mapping.ts";
 import { hasOptOut, planSend, summarize } from "../lib/queue.ts";
-import { STEPS, VOICE_NOTES } from "../lib/style.ts";
-import { FIELD_IDS, FIELD_LABELS, type Condition, type Mapping, type MappingField, type PreparedProspect, type Rule } from "../lib/types.ts";
+import { STEPS, VARIANT_LABELS, VOICE_NOTES, withVariants } from "../lib/style.ts";
+import { FIELD_IDS, FIELD_LABELS, type Condition, type Mapping, type MappingField, type NameKind, type PreparedProspect, type Rule, type TemplateVariant } from "../lib/types.ts";
 import { useOutreach } from "./store.tsx";
 import { Field, formatDuration, Primary, Quiet, TextButton } from "./ui.tsx";
 
@@ -44,9 +44,10 @@ export function ConnectScreen() {
       <div className="card stack">
         <p className="label">Permissions</p>
         <ul className="perms">
-          <li>Read the spreadsheet you pick.</li>
+          <li>Read the spreadsheet you pick, and write a Status column when you add one or update a row.</li>
           <li>See spreadsheet names so you can choose one.</li>
-          <li>Send mail as you, and check Sent for message ids. Message bodies are not read.</li>
+          <li>Send mail as you, and check Sent for message ids.</li>
+          <li>Read draft bodies so you can import a Gmail template. The inbox is not read.</li>
           <li>Ask Google Public DNS whether a domain exists. Only the domain is sent.</li>
         </ul>
       </div>
@@ -116,12 +117,21 @@ export function ImportScreen() {
 }
 
 export function MapScreen() {
-  const { state, setMapping, saveMappingPreset, go } = useOutreach();
+  const { state, setMapping, saveMappingPreset, createStatusColumn, go, busy } = useOutreach();
   const gate = emailGate(state.mappings);
+  const status = state.mappings.find((mapping) => mapping.field === "status");
   return (
     <section className="stack">
       <h1>Map the columns</h1>
       <p className="lede">{state.sheet?.title} · {state.sheet?.sheetTitle} · {state.sheet?.rows.length ?? 0} prospects</p>
+      <p className="lede">If the sheet uses another name for status, choose Outreach status in that column’s menu.</p>
+      {status ? (
+        <p className="lede">Status column: {status.column}. Values update when you approve, skip, or send.</p>
+      ) : (
+        <Quiet data-action="add-status" disabled={Boolean(busy)} onClick={() => void createStatusColumn()}>
+          {busy || "Add a Status column to the sheet"}
+        </Quiet>
+      )}
       {state.mappings.map((mapping) => (
         <article key={mapping.column} className="row-card stack">
           <div className="review-head">
@@ -148,16 +158,25 @@ export function MapScreen() {
 }
 
 export function TemplateScreen() {
-  const { state, chooseTemplate, updateTemplate, addTemplate, updateSettings, addRule, toggleRule, deleteRule, prepare, busy } = useOutreach();
+  const { state, chooseTemplate, updateTemplate, addTemplate, updateSettings, addRule, toggleRule, deleteRule, prepare, busy, installed, listGmailDrafts, importGmailDraft } = useOutreach();
   const template = state.templates.find((item) => item.id === state.templateId) ?? state.templates[0];
-  const [draft, setDraft] = useState(template);
-  useEffect(() => setDraft(template), [template]);
-  const variables = ["greeting", "first_name", "full_name", "company_name", "app_name", "app_label", "website", "industry", "app_store_url", "play_store_url", "sender_name", "intro"];
+  const [draft, setDraft] = useState(template ? withVariants(template) : template);
+  const [kind, setKind] = useState<NameKind>("first_name");
+  const [gmailDrafts, setGmailDrafts] = useState<{ id: string; subject: string; snippet: string }[] | null>(null);
+  useEffect(() => setDraft(template ? withVariants(template) : template), [template]);
+  const variables = ["greeting", "first_name", "last_name", "full_name", "company_name", "app_name", "app_label", "website", "industry", "app_store_url", "play_store_url", "sender_name", "intro"];
   if (!draft) return null;
+  const variants = withVariants(draft).variants ?? [];
+  const selected = variants.find((item) => item.kind === kind) ?? variants[0];
 
   const save = (next: typeof draft) => {
     setDraft(next);
     updateTemplate(next);
+  };
+  const saveVariant = (patch: Partial<TemplateVariant>) => {
+    if (!selected) return;
+    const nextVariants = variants.map((item) => (item.kind === selected.kind ? { ...item, ...patch } : item));
+    save({ ...draft, variants: nextVariants });
   };
 
   return (
@@ -169,13 +188,44 @@ export function TemplateScreen() {
         ))}
         <button type="button" className="chip" onClick={addTemplate}>New</button>
       </div>
+      <div className="card stack">
+        <p className="label">Import a Gmail draft</p>
+        <p className="lede">Gmail keeps templates as drafts. This copies one into Outreach. The original draft stays in Gmail. If a template does not appear, open it in Gmail first.</p>
+        <Quiet
+          data-action="list-drafts"
+          disabled={!installed || Boolean(busy)}
+          onClick={() => void listGmailDrafts().then((found) => { if (found) setGmailDrafts(found); })}
+        >
+          {busy || "Show Gmail drafts"}
+        </Quiet>
+        {gmailDrafts?.map((item) => (
+          <Quiet key={item.id} onClick={() => void importGmailDraft(item.id)}>
+            {item.subject}{item.snippet ? ` — ${item.snippet}` : ""}
+          </Quiet>
+        ))}
+        {gmailDrafts && gmailDrafts.length === 0 && <p className="lede">No drafts in this account.</p>}
+      </div>
       <Field label="Template name"><input value={draft.name} onChange={(event) => save({ ...draft, name: event.target.value })} /></Field>
       <Field label="Your name"><input value={state.settings.senderName} onChange={(event) => updateSettings({ senderName: event.target.value })} placeholder="Used in the sign-off" /></Field>
-      <Field label="Subject"><input value={draft.subject} onChange={(event) => save({ ...draft, subject: event.target.value })} /></Field>
-      <Field label="Message"><textarea value={draft.body} onChange={(event) => save({ ...draft, body: event.target.value })} /></Field>
+      <p className="lede">Edit the version for the selected condition. A first name, a last name with no first name, a company, or no name each keeps its own subject and message. Turn a condition off to use the base template.</p>
+      <p className="lede">A single word in a full-name column counts as a first name. Map a surname-only column to Contact last name.</p>
+      <div className="chips">
+        {variants.map((item) => (
+          <button key={item.kind} type="button" className={`chip ${item.kind === selected?.kind ? "pill good" : ""}`} onClick={() => setKind(item.kind)}>
+            {VARIANT_LABELS[item.kind]}{item.enabled ? "" : " · off"}
+          </button>
+        ))}
+      </div>
+      {selected && (
+        <>
+          <Quiet data-action="toggle-condition" onClick={() => saveVariant({ enabled: !selected.enabled })}>{selected.enabled ? "Condition on" : "Condition off"}</Quiet>
+          <Field label={`${VARIANT_LABELS[selected.kind]} subject`}><input value={selected.subject} onChange={(event) => saveVariant({ subject: event.target.value })} /></Field>
+          <Field label={`${VARIANT_LABELS[selected.kind]} message`}><textarea value={selected.body} onChange={(event) => saveVariant({ body: event.target.value })} /></Field>
+        </>
+      )}
       <div className="chips">
         {variables.map((token) => (
-          <button key={token} type="button" className="chip" onClick={() => save({ ...draft, body: `${draft.body}{{${token}}}` })}>{`{{${token}}}`}</button>
+          <button key={token} type="button" className="chip" onClick={() => selected && saveVariant({ body: `${selected.body}{{${token}}}` })}>{`{{${token}}}`}</button>
         ))}
       </div>
       <div className="card stack">
@@ -282,6 +332,14 @@ export function GenerateScreen() {
   );
 }
 
+function nameKindLabel(kind: string | undefined): string {
+  if (kind === "first_name") return "Contact read as first name";
+  if (kind === "last_name") return "Contact read as last name";
+  if (kind === "company") return "Contact read as a company";
+  if (kind === "none") return "No personal name on this row";
+  return "";
+}
+
 function prospectLabel(prospect: PreparedProspect, sample: boolean): string {
   if (prospect.send === "sent") return sample ? "Previewed" : "Sent";
   if (prospect.send === "failed") return "Failed";
@@ -345,7 +403,8 @@ export function ReviewScreen() {
       </div>
       <div className="split">
         <article className="card stack">
-          <h2 className="person">{prospect.fields.full_name || prospect.fields.first_name || prospect.fields.company_name || "Unnamed prospect"}</h2>
+          <h2 className="person">{prospect.fields.full_name || [prospect.fields.first_name, prospect.fields.last_name].filter(Boolean).join(" ") || prospect.fields.company_name || "Unnamed prospect"}</h2>
+          {nameKindLabel(prospect.fields.name_kind) && <p className="meta">{nameKindLabel(prospect.fields.name_kind)}</p>}
           <p className="meta">{prospect.to || "No email address"}</p>
           <p className="meta">{[prospect.fields.app_label || prospect.fields.app_name || prospect.fields.company_name, prospect.fields.industry].filter(Boolean).join(" · ")}</p>
           <div className="links">

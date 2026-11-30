@@ -3,9 +3,9 @@ import type { NameKind } from "./types.ts";
 const COMPANY_WORD =
   /^(inc|llc|ltd|gmbh|corp|corporation|company|studio|studios|labs|lab|games|game|digital|apps|app|team|group|holdings|co|ltda|sarl|sas|oy|ab)$/i;
 
-export function sameText(a: string, b: string): boolean {
-  const left = a.trim().toLowerCase().replace(/\s+/g, " ");
-  const right = b.trim().toLowerCase().replace(/\s+/g, " ");
+export function sameText(a?: string, b?: string): boolean {
+  const left = (a ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  const right = (b ?? "").trim().toLowerCase().replace(/\s+/g, " ");
   return left.length > 0 && left === right;
 }
 

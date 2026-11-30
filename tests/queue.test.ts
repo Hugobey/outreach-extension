@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildRawMessage } from "../src/lib/mime.ts";
-import { classifyGmailFailure, parseRetryAfter, parseSheetUrl } from "../src/lib/google.ts";
+import { classifyGmailFailure, columnLetter, decodeRfc2047, draftText, htmlToText, parseRetryAfter, parseSheetUrl, statusRange } from "../src/lib/google.ts";
 import { planSend, reduceQueue, type QueueEvent } from "../src/lib/queue.ts";
 import { sampleLookup, validateEmail, type DnsAnswer } from "../src/lib/validate-email.ts";
 import { emptyQueue } from "../src/lib/storage.ts";
@@ -163,6 +163,20 @@ test("sheet urls, retry delays, and gmail errors are classified", () => {
   assert.equal(classifyGmailFailure(429, ""), "rate_limit");
   assert.equal(classifyGmailFailure(503, ""), "temporary");
   assert.equal(classifyGmailFailure(400, "Invalid To header"), "invalid_recipient");
+  assert.equal(columnLetter(0), "A");
+  assert.equal(columnLetter(25), "Z");
+  assert.equal(columnLetter(26), "AA");
+  assert.equal(statusRange("Prospects", 0, 3, 1), "'Prospects'!D2");
+});
+
+test("a gmail draft prefers plain text and decodes the subject", () => {
+  assert.equal(decodeRfc2047("=?UTF-8?B?SGk=?="), "Hi");
+  assert.equal(decodeRfc2047("=?UTF-8?Q?Hi_Maya?="), "Hi Maya");
+  const plain = btoa("Hi Maya,\n\nHello.").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  const html = btoa("<p>Hi Maya,</p><p>HTML only</p>").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  assert.match(draftText({ mimeType: "multipart/alternative", parts: [{ mimeType: "text/plain", body: { data: plain } }, { mimeType: "text/html", body: { data: html } }] }), /^Hi Maya,/);
+  assert.equal(htmlToText("<p>Hello<br>there</p>"), "Hello\nthere");
+  assert.match(draftText({ mimeType: "text/html", body: { data: html } }), /HTML only/);
 });
 
 test("the raw message carries a stable id and does not contain a token", () => {
