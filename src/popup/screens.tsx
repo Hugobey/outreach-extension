@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { clientIdProblem, extensionChrome, oauthClientId } from "../lib/auth.ts";
 import { withLink } from "../lib/campaign.ts";
 import { parseSheetUrl } from "../lib/google.ts";
-import { emailGate, isToContact } from "../lib/mapping.ts";
+import { appStoreTrackerLink, emailGate, isToContact } from "../lib/mapping.ts";
 import { hasOptOut, planSend, summarize } from "../lib/queue.ts";
 import { sanitizeMailHtml } from "../lib/signature.ts";
 import { STEPS } from "../lib/style.ts";
@@ -365,7 +365,7 @@ export function ReviewScreen() {
     ? [
         ["Website", withLink(openRow.fields.website ?? "")],
         ["App Store", withLink(openRow.fields.app_store_url ?? "")],
-        ["App Store Tracker", openRow.fields.appstoretracker_url ?? ""],
+        ["App Store Tracker", appStoreTrackerLink(openRow.fields.app_store_url, openRow.fields.app_name)],
         ["Google Play", withLink(openRow.fields.play_store_url ?? "")],
       ].filter((entry): entry is [string, string] => Boolean(entry[1]))
     : [];

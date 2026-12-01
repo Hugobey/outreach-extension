@@ -258,6 +258,12 @@ test("keeps the App Store Tracker link off the email", () => {
   }, LOCKED_RULES);
   assert.equal(message.context.appstoretracker_url, "https://www.appstoretracker.com/app/sylvi-language-penpals-6478706305");
   assert.equal(message.context.appstoretracker_url, appStoreTrackerLink(url));
+  const pownap = personalizeMessage("Hello", "I saw {{app_label}}.\n\nBest,\nHugo", {
+    app_name: "PowNap",
+    app_store_url: "https://apps.apple.com/us/app/id6743547737",
+  }, LOCKED_RULES);
+  assert.equal(pownap.context.appstoretracker_url, "https://www.appstoretracker.com/app/pownap-6743547737");
+  assert.doesNotMatch(pownap.body, /appstoretracker\.com/);
   assert.doesNotMatch(message.body, /appstoretracker\.com/);
   assert.match(message.body, /Best,\nHugo/);
   const again = personalizeMessage(

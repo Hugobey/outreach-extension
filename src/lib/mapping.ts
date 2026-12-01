@@ -100,12 +100,20 @@ export function isAppStoreUrl(value: string): boolean {
   return /apps\.apple\.com|itunes\.apple\.com/i.test(value);
 }
 
+function trackerSlug(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
 /**
  * Apple `.../app/{slug}/id{digits}` becomes `https://www.appstoretracker.com/app/{slug}-{digits}`.
- * `https://apps.apple.com/us/app/sylvi-language-penpals/id6478706305`
- * becomes `https://www.appstoretracker.com/app/sylvi-language-penpals-6478706305`.
+ * A sheet URL that kept only the id uses the app name: PowNap + id6743547737 becomes pownap-6743547737.
  */
-export function appStoreTrackerLink(url: string | undefined): string {
+export function appStoreTrackerLink(url: string | undefined, appName?: string): string {
   const text = url ?? "";
   const named = text.match(/\/app\/([^/?#]+)\/id(\d+)/i);
   if (named) {
@@ -115,10 +123,14 @@ export function appStoreTrackerLink(url: string | undefined): string {
     } catch {
       slug = named[1];
     }
-    if (!/^id\d+$/i.test(slug)) return `https://www.appstoretracker.com/app/${slug}-${named[2]}`;
+    if (slug && !/^id\d+$/i.test(slug)) return `https://www.appstoretracker.com/app/${slug}-${named[2]}`;
   }
-  const bare = text.match(/\/app\/id(\d+)/i);
-  return bare ? `https://www.appstoretracker.com/app/${bare[1]}` : "";
+  const bare = text.match(/\/id(\d+)/i);
+  const id = named?.[2] || bare?.[1] || "";
+  if (!id) return "";
+  const name = trackerSlug(appName ?? "");
+  if (name) return `https://www.appstoretracker.com/app/${name}-${id}`;
+  return `https://www.appstoretracker.com/app/${id}`;
 }
 
 export function isPlayStoreUrl(value: string): boolean {
