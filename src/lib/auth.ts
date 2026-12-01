@@ -19,6 +19,7 @@ type ChromeApi = {
   identity?: {
     getAuthToken: (details: { interactive: boolean }, callback: (token: TokenDetails) => void) => void;
     removeCachedAuthToken: (details: { token: string }, callback?: () => void) => void;
+    clearAllCachedAuthTokens?: (callback?: () => void) => void;
   };
   alarms?: {
     create: (name: string, info: { when: number }) => void;
@@ -89,6 +90,27 @@ export function removeCachedToken(token: string): Promise<void> {
   return new Promise((resolve) => {
     chromeApi.identity?.removeCachedAuthToken({ token }, () => resolve());
   });
+}
+
+/** Drop the cached Google grant so the next connect can choose another account. */
+export async function signOutGoogle(): Promise<void> {
+  let token = "";
+  try {
+    token = await getAuthToken(false);
+  } catch {
+    token = "";
+  }
+  if (token) {
+    try {
+      await fetch(`https://accounts.google.com/o/oauth2/revoke?token=${encodeURIComponent(token)}`);
+    } catch {
+      // The cached token is still removed when Google cannot be reached.
+    }
+    await removeCachedToken(token);
+  }
+  const clear = extensionChrome()?.identity?.clearAllCachedAuthTokens;
+  if (!clear) return;
+  await new Promise<void>((resolve) => clear(() => resolve()));
 }
 
 export function sendCommand(message: QueueCommand): Promise<{ ok: boolean; error?: string }> {

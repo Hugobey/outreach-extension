@@ -98,7 +98,13 @@ export async function loadState(): Promise<PersistedState> {
     const stored = await area().get(STORAGE_KEY);
     const value = stored[STORAGE_KEY];
     if (!value || typeof value !== "object") return initialState();
-    return dropTrackerFromState({ ...initialState(), ...(value as PersistedState), version: 1 });
+    const saved = value as PersistedState;
+    return dropTrackerFromState({
+      ...initialState(),
+      ...saved,
+      settings: { ...DEFAULT_SETTINGS, ...saved.settings },
+      version: 1,
+    });
   } catch {
     return initialState();
   }

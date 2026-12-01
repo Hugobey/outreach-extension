@@ -1,4 +1,6 @@
+import { htmlToText } from "./google.ts";
 import { appStoreTrackerLink, normalizeEmail } from "./mapping.ts";
+import { looksLikeHtml } from "./signature.ts";
 import { classifyContact, isPersonName, looksLikeCompany, parseContact, sameText, softenCaps } from "./names.ts";
 import type { Condition, Rule, TemplateVariant } from "./types.ts";
 
@@ -125,7 +127,7 @@ export function greetingFor(fields: Record<string, string>): string {
 
 const GREETING_LINE = /^(hi|hello|hey|dear|bonjour|salut)\b/i;
 
-export function ensureGreeting(body: string): string {
+function greetPlain(body: string): string {
   if (/\{\{\s*greeting\s*\}\}/i.test(body)) return body;
   const lines = body.split("\n");
   const index = lines.findIndex((line) => line.trim());
@@ -134,6 +136,17 @@ export function ensureGreeting(body: string): string {
     return lines.join("\n");
   }
   return `{{greeting}}\n\n${body}`;
+}
+
+export function ensureGreeting(body: string): string {
+  if (/\{\{\s*greeting\s*\}\}/i.test(body)) return body;
+  if (!looksLikeHtml(body)) return greetPlain(body);
+  const plain = htmlToText(body);
+  const greeted = greetPlain(plain);
+  if (greeted === `{{greeting}}\n\n${plain}`) return `<div>{{greeting}}</div>${body}`;
+  const first = plain.split("\n").find((line) => line.trim()) ?? "";
+  if (first && greeted.startsWith("{{greeting}}")) return body.replace(first, "{{greeting}}");
+  return body;
 }
 
 function evaluateExpression(expression: string, fields: Record<string, string>): boolean {

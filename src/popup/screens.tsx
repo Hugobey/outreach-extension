@@ -3,9 +3,11 @@ import { clientIdProblem, extensionChrome, oauthClientId } from "../lib/auth.ts"
 import { withLink } from "../lib/campaign.ts";
 import { parseSheetUrl } from "../lib/google.ts";
 import { emailGate, isToContact } from "../lib/mapping.ts";
-import { canApprove, hasOptOut, planSend, summarize } from "../lib/queue.ts";
+import { hasOptOut, planSend, summarize } from "../lib/queue.ts";
+import { sanitizeMailHtml } from "../lib/signature.ts";
 import { STEPS } from "../lib/style.ts";
 import { FIELD_LABELS, type Mapping, type MappingField, type PreparedProspect } from "../lib/types.ts";
+import { MailEditor, type MailEditorHandle } from "./mail-editor.tsx";
 import { useOutreach } from "./store.tsx";
 import { Field, formatDuration, Primary, Quiet, TextButton } from "./ui.tsx";
 
@@ -24,7 +26,7 @@ function tone(label: string): string {
 }
 
 export function ConnectScreen() {
-  const { connectGoogle, useSample, busy, installed, state } = useOutreach();
+  const { connectGoogle, disconnect, useSample, busy, installed, state } = useOutreach();
   const clientProblem = installed ? clientIdProblem(oauthClientId()) : "";
   const extensionId = extensionChrome()?.runtime?.id ?? "";
   return (
@@ -36,6 +38,7 @@ export function ConnectScreen() {
           {busy || (state.account ? `Connected · ${state.account.email}` : "Connect Gmail")}
         </Primary>
         <Quiet data-action="sample-standard" onClick={() => useSample("standard")}>Use sample prospects</Quiet>
+        {state.account && <Quiet data-action="log-out" onClick={() => void disconnect()}>Log out</Quiet>}
       </div>
       <Quiet data-action="sample-awkward" onClick={() => useSample("awkward")}>Try awkward column names</Quiet>
       {!installed && <p className="lede">This preview keeps sample data in the browser. Install the extension to connect Google.</p>}
@@ -46,8 +49,8 @@ export function ConnectScreen() {
         <ul className="perms">
           <li>Read the spreadsheet you pick, and write Status and Last contacted when an email is sent.</li>
           <li>See spreadsheet names so you can choose one.</li>
-          <li>Send mail as you, and check Sent for message ids.</li>
-          <li>Read draft bodies so you can import a Gmail template. The inbox is not read.</li>
+          <li>Send mail as the connected Google account, and check Sent for message ids.</li>
+          <li>Read that account’s Gmail signature so fonts and pictures can be copied onto the message. The inbox is not read.</li>
           <li>Ask Google Public DNS whether a domain exists. Only the domain is sent.</li>
         </ul>
       </div>
@@ -159,12 +162,12 @@ export function MapScreen() {
 }
 
 export function TemplateScreen() {
-  const { state, updateTemplate, updateSettings, prepare, busy, installed, listGmailDrafts, importGmailDraft } = useOutreach();
+  const { state, updateTemplate, updateSettings, prepare, busy, installed, importGmailSignature } = useOutreach();
   const template = state.templates.find((item) => item.id === state.templateId) ?? state.templates[0];
   const [draft, setDraft] = useState(template);
-  const [gmailDrafts, setGmailDrafts] = useState<{ id: string; subject: string; snippet: string }[] | null>(null);
   const subjectRef = useRef<HTMLInputElement>(null);
-  const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const bodyRef = useRef<MailEditorHandle>(null);
+  const signatureRef = useRef<MailEditorHandle>(null);
   useEffect(() => setDraft(template), [template]);
   const mapped = new Set(state.mappings.map((item) => item.field));
   const variables = ["greeting", "first_name", "company_name", "app_name", "app_label", "sender_name"];
@@ -182,49 +185,34 @@ export function TemplateScreen() {
   const insertToken = (token: string) => {
     const snippet = `{{${token}}}`;
     const subjectEl = subjectRef.current;
-    const bodyEl = bodyRef.current;
-    const focused = document.activeElement;
-    const field = focused === subjectEl ? "subject" : "body";
-    const el = field === "subject" ? subjectEl : bodyEl;
-    const current = field === "subject" ? draft.subject : draft.body;
-    const pointed = focused === subjectEl || focused === bodyEl;
-    const start = pointed && el ? el.selectionStart ?? current.length : current.length;
-    const end = pointed && el ? el.selectionEnd ?? start : current.length;
-    const next = `${current.slice(0, start)}${snippet}${current.slice(end)}`;
-    const cursor = start + snippet.length;
-    save(field === "subject" ? { subject: next } : { body: next });
-    requestAnimationFrame(() => {
-      const node = field === "subject" ? subjectRef.current : bodyRef.current;
-      if (!node) return;
-      node.focus();
-      node.setSelectionRange(cursor, cursor);
-    });
+    if (document.activeElement === subjectEl && subjectEl) {
+      const start = subjectEl.selectionStart ?? draft.subject.length;
+      const end = subjectEl.selectionEnd ?? start;
+      const next = `${draft.subject.slice(0, start)}${snippet}${draft.subject.slice(end)}`;
+      save({ subject: next });
+      requestAnimationFrame(() => {
+        subjectRef.current?.focus();
+        subjectRef.current?.setSelectionRange(start + snippet.length, start + snippet.length);
+      });
+      return;
+    }
+    const signatureFocused = document.activeElement?.closest("[data-editor]")?.getAttribute("data-editor") === "signature";
+    (signatureFocused ? signatureRef : bodyRef).current?.insert(snippet);
   };
 
   return (
     <section className="stack">
       <h1>Template</h1>
-      <p className="lede">One subject and one message. Point in the subject or the message, then insert a variable at the cursor. The Contact column is either a person or a company. A person fills {"{{first_name}}"} and the note starts “Hi Maya,”. A company fills {"{{company_name}}"} and the note starts “Hi Northstar Lab team,”.</p>
-      <div className="card stack">
-        <p className="label">Import a Gmail draft</p>
-        <p className="lede">This copies one draft into the template. The original draft stays in Gmail. If a template does not appear, open it in Gmail first.</p>
-        <Quiet
-          data-action="list-drafts"
-          disabled={!installed || Boolean(busy)}
-          onClick={() => void listGmailDrafts().then((found) => { if (found) setGmailDrafts(found); })}
-        >
-          {busy || "Show Gmail drafts"}
-        </Quiet>
-        {gmailDrafts?.map((item) => (
-          <Quiet key={item.id} onClick={() => void importGmailDraft(item.id)}>
-            {item.subject}{item.snippet ? ` — ${item.snippet}` : ""}
-          </Quiet>
-        ))}
-        {gmailDrafts && gmailDrafts.length === 0 && <p className="lede">No drafts in this account.</p>}
-      </div>
-      <Field label="Your name"><input value={state.settings.senderName} onChange={(event) => updateSettings({ senderName: event.target.value })} placeholder="Used in the sign-off" /></Field>
+      <p className="lede">One subject and one message. Point in the subject or the message, then insert a variable at the cursor. Style the message the same way you would in Gmail. The Contact column is either a person or a company. A person fills {"{{first_name}}"} and the note starts “Hi Maya,”. A company fills {"{{company_name}}"} and the note starts “Hi Northstar Lab team,”.</p>
+      <Field label="Sender name">
+        <input value={state.settings.senderName} onChange={(event) => updateSettings({ senderName: event.target.value })} placeholder="Name recipients see" />
+      </Field>
+      <p className="lede">Mail is sent from {state.account?.email || "the connected Google account"}. The sender name is the name on that From line. In your own Gmail, messages you sent are still labeled Moi.</p>
       <Field label="Subject"><input ref={subjectRef} value={draft.subject} onChange={(event) => save({ subject: event.target.value })} /></Field>
-      <Field label="Message"><textarea ref={bodyRef} value={draft.body} onChange={(event) => save({ body: event.target.value })} /></Field>
+      <div className="stack">
+        <p className="label">Message</p>
+        <MailEditor ref={bodyRef} label="Message" value={draft.body} onInput={(body) => save({ body })} onCommit={(body) => save({ body })} />
+      </div>
       <div className="chips">
         {variables.map((token) => (
           <button
@@ -235,6 +223,19 @@ export function TemplateScreen() {
             onClick={() => insertToken(token)}
           >{`{{${token}}}`}</button>
         ))}
+      </div>
+      <div className="card stack">
+        <p className="label">Signature</p>
+        <p className="lede">Import keeps the Gmail signature’s font and picture. You can also paste it here or add a picture.</p>
+        <Quiet data-action="import-signature" disabled={!installed || Boolean(busy)} onClick={() => void importGmailSignature()}>{busy || "Import Gmail signature"}</Quiet>
+        <MailEditor
+          ref={signatureRef}
+          mode="signature"
+          label="Signature"
+          value={state.settings.signatureHtml}
+          onInput={(signatureHtml) => updateSettings({ signatureHtml })}
+          onCommit={(signatureHtml) => updateSettings({ signatureHtml })}
+        />
       </div>
       <Primary data-action="prepare" disabled={Boolean(busy)} onClick={() => void prepare()}>{busy || "Prepare emails"}</Primary>
       <p className="lede">Preparing again replaces review edits. A domain check sends only the domain to Google Public DNS.</p>
@@ -314,16 +315,18 @@ function PenIcon() {
 }
 
 export function ReviewScreen() {
-  const { state, updateProspect, setReview, approveMany, holdMany, refreshFromSheet, go, busy } = useOutreach();
+  const { state, updateProspect, setReview, approveMany, holdMany, refreshFromSheet, go, busy, updateSettings } = useOutreach();
   const prospects = state.campaign?.prospects ?? [];
-  const [statusFilter, setStatusFilter] = useState("all");
   const [openId, setOpenId] = useState("");
   const [message, setMessage] = useState("");
+  const [mailTall, setMailTall] = useState(false);
   const statuses = useMemo(() => {
     const counts = new Map<string, number>();
     for (const item of prospects) counts.set(sheetStatus(item), (counts.get(sheetStatus(item)) ?? 0) + 1);
     return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   }, [prospects]);
+  const savedFilter = state.settings.reviewFilter || "all";
+  const statusFilter = savedFilter === "all" || statuses.some(([label]) => label === savedFilter) ? savedFilter : "all";
   const visible = prospects.filter((item) => statusFilter === "all" || sheetStatus(item) === statusFilter);
   const contactRows = visible.filter((item) => isToContact(item.fields.status));
   const openRow = prospects.find((item) => item.id === openId);
@@ -353,29 +356,6 @@ export function ReviewScreen() {
     const next = contactRows[index];
     if (next) showLead(next.id);
   };
-  const blocked = useMemo(
-    () => new Set(state.suppression.map((entry) => entry.email.trim().toLowerCase()).filter(Boolean)),
-    [state.suppression],
-  );
-  const pendingRows = contactRows.filter((item) => item.review !== "approved" && canApprove(item, state.settings, blocked).ok);
-  const approveTarget = openRow ? prospect : pendingRows[0];
-  const keepCaret = (event: { preventDefault: () => void }) => event.preventDefault();
-  const act = (review: "approved" | "pending") => {
-    const target = openRow ? prospect : pendingRows[0];
-    if (!target) return;
-    const edits = openRow && target.id === openRow.id ? { subject, body } : undefined;
-    const reason = setReview(target.id, review, edits);
-    setMessage(reason);
-    if (reason || review !== "approved") return;
-    if (!openRow) {
-      requestAnimationFrame(() => {
-        document.querySelector(`[data-lead="${CSS.escape(target.id)}"]`)?.scrollIntoView({ block: "nearest" });
-      });
-      return;
-    }
-    const next = contactRows[contactRows.findIndex((item) => item.id === target.id) + 1];
-    if (next) showLead(next.id);
-  };
   const toggleSend = (item: PreparedProspect, include: boolean) => {
     const edits = item.id === prospect?.id ? { subject, body } : undefined;
     setMessage(setReview(item.id, include ? "approved" : "pending", edits));
@@ -395,16 +375,16 @@ export function ReviewScreen() {
   const willSendCount = prospects.filter((item) => item.review === "approved" && isToContact(item.fields.status) && item.send !== "sent").length;
 
   return (
-    <section className={`review-screen${openRow ? " open-detail" : ""}`}>
+    <section className={`review-screen${openRow ? " open-detail" : ""}${mailTall ? " mail-tall" : ""}`}>
       <div className="review-head">
         <p className="count" data-count="reviewed">{willSendCount} marked to send</p>
         <p className="count" data-count="leads">{prospects.length} leads</p>
         <p className="count">{visible.length} shown</p>
       </div>
       <div className="chips" role="group" aria-label="Filter by status">
-        <button type="button" className={statusFilter === "all" ? "chip on" : "chip"} onClick={() => setStatusFilter("all")}>All {prospects.length}</button>
+        <button type="button" className={statusFilter === "all" ? "chip on" : "chip"} onClick={() => updateSettings({ reviewFilter: "all" })}>All {prospects.length}</button>
         {statuses.map(([label, count]) => (
-          <button key={label} type="button" className={statusFilter === label ? "chip on" : "chip"} onClick={() => setStatusFilter(label)}>
+          <button key={label} type="button" className={statusFilter === label ? "chip on" : "chip"} onClick={() => updateSettings({ reviewFilter: label })}>
             {label} {count}
           </button>
         ))}
@@ -490,10 +470,27 @@ export function ReviewScreen() {
               {!!openRow.warnings.length && <ul className="warning-list">{openRow.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
             </article>
             <article className="card stack email-card">
-              <Field label="To"><input value={openRow.to} readOnly /></Field>
-              <Field label="Subject"><input value={subject} onChange={(event) => setSubject(event.target.value)} onBlur={saveEdits} /></Field>
+              <div className="mail-meta">
+                <Field label="To"><input value={openRow.to} readOnly /></Field>
+                <Field label="Subject"><input value={subject} onChange={(event) => setSubject(event.target.value)} onBlur={saveEdits} /></Field>
+              </div>
               <div className="field-message">
-                <Field label="Message"><textarea value={body} onChange={(event) => setBody(event.target.value)} onBlur={saveEdits} /></Field>
+                <div className="review-head">
+                  <span className="label">Message</span>
+                  <TextButton onClick={() => setMailTall((open) => !open)}>{mailTall ? "Show contact" : "Full height"}</TextButton>
+                </div>
+                <MailEditor
+                  label="Message"
+                  value={body}
+                  onInput={setBody}
+                  onCommit={(next) => {
+                    setBody(next);
+                    updateProspect(openRow.id, { subject, body: next });
+                  }}
+                />
+                {state.settings.signatureHtml && (
+                  <div className="signature-preview" dangerouslySetInnerHTML={{ __html: sanitizeMailHtml(state.settings.signatureHtml) }} />
+                )}
               </div>
             </article>
           </div>
@@ -506,11 +503,9 @@ export function ReviewScreen() {
           <Quiet data-action="next" disabled={contactRows.length === 0 || contactIndex >= contactRows.length - 1} onClick={() => openContact(contactIndex < 0 ? 0 : contactIndex + 1)}>Next</Quiet>
         </div>
         {message && <p className="notice warn" role="status">{message}</p>}
-        <div className="actions">
-          <Primary data-action="approve" disabled={!approveTarget} onMouseDown={keepCaret} onClick={() => act("approved")}>Approve</Primary>
-          <Quiet data-action="decline" disabled={!prospect} onMouseDown={keepCaret} onClick={() => act("pending")}>Don't approve</Quiet>
-        </div>
-        <Primary data-action="to-send" onClick={() => go("send")}>Review the send</Primary>
+        <Primary data-action="to-send" disabled={willSendCount === 0} onClick={() => go("send")}>
+          {willSendCount === 1 ? "Add 1 lead to the queue" : `Add ${willSendCount} leads to the queue`}
+        </Primary>
       </div>
     </section>
   );
@@ -608,9 +603,10 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
         <strong>Settings</strong>
         <TextButton onClick={onClose}>Close</TextButton>
       </div>
-      <Field label="Your name">
-        <input value={state.settings.senderName} onChange={(event) => updateSettings({ senderName: event.target.value })} />
+      <Field label="Sender name">
+        <input value={state.settings.senderName} onChange={(event) => updateSettings({ senderName: event.target.value })} placeholder="Name recipients see" />
       </Field>
+      <p className="lede">This is the name on the From line for {state.account?.email || "the connected account"}.</p>
       <Field label="Seconds between sends">
         <input type="number" min={30} max={3600} value={state.settings.intervalSeconds} onChange={(event) => updateSettings({ intervalSeconds: Number(event.target.value) })} />
       </Field>

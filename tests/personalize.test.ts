@@ -243,6 +243,13 @@ test("a contact that is a person uses the first name, and a company contact uses
   assert.match(plainCompany.body, /^Hi Bright Pixel Arcade Works team,\n\nI wrote to Bright Pixel Arcade Works\./);
 });
 
+test("a styled message still receives the greeting", () => {
+  const message = personalizeMessage("Hello", `<div><span style="font-size:16px">I saw {{app_label}}.</span></div>`, { app_name: "Focus" }, LOCKED_RULES);
+  assert.match(message.body, /\{\{greeting\}\}|Hi,/);
+  assert.match(message.body, /font-size:16px/);
+  assert.match(message.body, /I saw Focus/);
+});
+
 test("keeps the App Store Tracker link off the email", () => {
   const url = "https://apps.apple.com/us/app/sylvi-language-penpals/id6478706305";
   const message = personalizeMessage("Hello", "I saw {{app_label}}.\n\nBest,\nHugo", {

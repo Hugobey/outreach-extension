@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { clientIdProblem, extensionChrome, getAuthToken, oauthClientId, sendCommand } from "../lib/auth.ts";
+import { clientIdProblem, extensionChrome, getAuthToken, oauthClientId, sendCommand, signOutGoogle } from "../lib/auth.ts";
 import { buildProspect, sheetDate, syncPreparedRows, writeLocalColumn } from "../lib/campaign.ts";
 import {
   addSheetColumn,
@@ -7,16 +7,15 @@ import {
   GoogleApiError,
   listSpreadsheets,
   listTabs,
-  listTemplateDrafts,
-  readDraft,
+  readGmailIdentity,
   readGrid,
-  type GmailDraftSummary,
   type SpreadsheetFile,
 } from "../lib/google.ts";
 import { applySavedMapping, assignField, emailGate, extractTable, findSavedMapping, isToContact, keepColumnMappings, normalizeEmail, suggestMappings, withTrackedColumns } from "../lib/mapping.ts";
 import { planSend, reduceQueue, summarize, type QueueEvent } from "../lib/queue.ts";
 import { SAMPLE_OPT_OUT, AWKWARD_SAMPLE, STANDARD_SAMPLE } from "../lib/sample.ts";
 import { loadState, saveState, STORAGE_KEY } from "../lib/storage.ts";
+import { sanitizeMailHtml, usableSenderName } from "../lib/signature.ts";
 import { LOCKED_RULES, withVariants } from "../lib/style.ts";
 import type { Campaign, Mapping, MappingField, PersistedState, PreparedProspect, QueueSnapshot, Rule, Settings, SheetData, StepId, Template } from "../lib/types.ts";
 import { sampleLookup, validateEmail } from "../lib/validate-email.ts";
@@ -33,7 +32,7 @@ type StoreValue = {
   clearNotice: () => void;
   go: (step: StepId) => void;
   connectGoogle: () => Promise<void>;
-  disconnect: () => void;
+  disconnect: () => Promise<void>;
   useSample: (kind: "standard" | "awkward") => void;
   recentSheets: () => Promise<SpreadsheetFile[]>;
   sheetTabs: (spreadsheetId: string) => Promise<{ title: string; tabs: { title: string; sheetId: number }[] }>;
@@ -44,8 +43,7 @@ type StoreValue = {
   chooseTemplate: (id: string) => void;
   updateTemplate: (template: Template) => void;
   addTemplate: () => void;
-  listGmailDrafts: () => Promise<GmailDraftSummary[] | null>;
-  importGmailDraft: (id: string) => Promise<void>;
+  importGmailSignature: () => Promise<void>;
   updateSettings: (patch: Partial<Settings>) => void;
   addRule: (rule: Rule) => void;
   toggleRule: (id: string) => void;
@@ -74,7 +72,9 @@ function paint(): Promise<void> {
 function cleanSettings(settings: Settings): Settings {
   const number = (value: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(value || min)));
   return {
-    senderName: settings.senderName.slice(0, 80),
+    senderName: usableSenderName(settings.senderName),
+    signatureHtml: sanitizeMailHtml(settings.signatureHtml ?? "").slice(0, 400_000),
+    reviewFilter: (settings.reviewFilter || "all").trim().slice(0, 80) || "all",
     intervalSeconds: number(settings.intervalSeconds, 30, 3600),
     jitterSeconds: number(settings.jitterSeconds, 0, 120),
     dailyLimit: number(settings.dailyLimit, 1, 200),
@@ -141,7 +141,7 @@ async function buildCampaign(input: {
 
 function explainGoogle(error: unknown): string {
   if (error instanceof GoogleApiError && (error.status === 401 || error.status === 403)) {
-    return "Google refused this request. Reload the extension and connect again so Sheets editing and draft import are granted. Keep the consent screen in Testing.";
+    return "Google refused this request. Log out, reload the extension, and connect the Helix Growth account again. Keep the consent screen in Testing.";
   }
   return error instanceof Error ? error.message : "Something went wrong.";
 }
@@ -270,17 +270,39 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
         try {
           const token = await getAuthToken(true);
           const email = await gmailAddress(token);
-          update({ account: { email: email || "Connected", connectedAt: Date.now() }, step: "import" });
-          setNotice({ tone: "info", text: email ? `Connected as ${email}.` : "Google account connected." });
+          let senderName = state.settings.senderName;
+          try {
+            const identity = await readGmailIdentity(token);
+            const recognized = usableSenderName(identity.displayName);
+            if (!senderName.trim() && recognized) senderName = recognized;
+          } catch {
+            // The signature permission is granted on the consent screen. The account is still connected.
+          }
+          update({
+            account: { email: email || "Connected", connectedAt: Date.now() },
+            settings: cleanSettings({ ...state.settings, senderName }),
+            step: "import",
+          });
+          setNotice({ tone: "info", text: email ? `Connected as ${email}. Mail leaves from this address.` : "Google account connected." });
         } catch (error) {
           fail(error);
         } finally {
           setBusy("");
         }
       },
-      disconnect() {
-        update({ account: null });
-        setNotice({ tone: "info", text: "Disconnected on this device. Google may still list the extension as authorized." });
+      async disconnect() {
+        if (stateRef.current?.queue.running) await sendCommand({ type: "queue:stop" });
+        await signOutGoogle();
+        update((current) => ({
+          ...current,
+          account: null,
+          step: "connect",
+          queue: { ...current.queue, running: false, paused: false, currentId: "", nextSendAt: 0 },
+        }));
+        setNotice({
+          tone: "info",
+          text: "Signed out. Connect again and choose the Helix Growth account in the Google window. Mail is sent as that account.",
+        });
       },
       useSample(kind) {
         const source = kind === "awkward" ? AWKWARD_SAMPLE : STANDARD_SAMPLE;
@@ -396,38 +418,22 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
         const template = withVariants({ id: crypto.randomUUID(), name: "New template", subject: "A note about {{app_label}}", body: "{{greeting}}\n\n" });
         update({ templates: [...state.templates, template], templateId: template.id });
       },
-      async listGmailDrafts() {
-        setBusy("Reading Gmail drafts…");
+      async importGmailSignature() {
+        setBusy("Reading your Gmail signature…");
         try {
           const token = await getAuthToken(false);
-          return await listTemplateDrafts(token);
-        } catch (error) {
-          setNotice({ tone: "error", text: explainGoogle(error) });
-          return null;
-        } finally {
-          setBusy("");
-        }
-      },
-      async importGmailDraft(id) {
-        setBusy("Importing draft…");
-        try {
-          const token = await getAuthToken(false);
-          const message = await readDraft(token, id);
-          if (!message.subject && !message.body) throw new Error("That draft has no subject or message.");
+          const identity = await readGmailIdentity(token);
+          const signatureHtml = sanitizeMailHtml(identity.signatureHtml);
           const current = stateRef.current;
           if (!current) return;
-          const existing = current.templates.find((item) => item.id === current.templateId) ?? current.templates[0];
-          const template = {
-            id: existing?.id ?? crypto.randomUUID(),
-            name: (message.subject || existing?.name || "Template").slice(0, 80),
-            subject: message.subject || existing?.subject || "",
-            body: message.body,
-          };
-          const templates = existing ? current.templates.map((item) => (item.id === existing.id ? template : item)) : [template];
-          update({ templates, templateId: template.id });
+          const recognized = usableSenderName(identity.displayName);
+          const senderName = current.settings.senderName.trim() || recognized;
+          update({ settings: cleanSettings({ ...current.settings, signatureHtml, senderName }) });
           setNotice({
-            tone: "info",
-            text: "Draft copied into the template. The greeting still adapts to each contact. The Gmail draft was not changed.",
+            tone: signatureHtml ? "info" : "warn",
+            text: signatureHtml
+              ? "Signature imported from Gmail. Fonts and pictures stay on the message."
+              : "This Gmail account has no signature yet. Add one in Gmail settings, then import again.",
           });
         } catch (error) {
           setNotice({ tone: "error", text: explainGoogle(error) });

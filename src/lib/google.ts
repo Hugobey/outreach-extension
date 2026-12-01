@@ -164,8 +164,6 @@ export async function writeSheetCells(
 type GmailHeader = { name?: string; value?: string };
 type GmailPart = { mimeType?: string; body?: { data?: string }; parts?: GmailPart[]; headers?: GmailHeader[] };
 
-export type GmailDraftSummary = { id: string; subject: string; snippet: string };
-
 export function decodeBase64Url(data: string): string {
   const normalized = data.replace(/-/g, "+").replace(/_/g, "/");
   const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
@@ -231,42 +229,18 @@ export function draftText(payload: GmailPart | undefined): string {
   return html ? htmlToText(html) : "";
 }
 
-function headerValue(payload: GmailPart | undefined, name: string): string {
-  const value = payload?.headers?.find((header) => header.name?.toLowerCase() === name.toLowerCase())?.value ?? "";
-  return decodeRfc2047(value).trim();
-}
+export type GmailIdentity = { email: string; displayName: string; signatureHtml: string };
 
-export async function listTemplateDrafts(token: string): Promise<GmailDraftSummary[]> {
-  const listed = await googleJson<{ drafts?: { id: string }[] }>(
-    token,
-    "https://gmail.googleapis.com/gmail/v1/users/me/drafts?maxResults=15",
-  );
-  const drafts = listed.drafts ?? [];
-  const summaries = await Promise.all(
-    drafts.map(async (draft) => {
-      try {
-        const data = await googleJson<{ message?: { snippet?: string; payload?: GmailPart } }>(
-          token,
-          `https://gmail.googleapis.com/gmail/v1/users/me/drafts/${encodeURIComponent(draft.id)}?format=metadata&metadataHeaders=Subject`,
-        );
-        return {
-          id: draft.id,
-          subject: headerValue(data.message?.payload, "subject") || "(no subject)",
-          snippet: data.message?.snippet ?? "",
-        };
-      } catch {
-        return null;
-      }
-    }),
-  );
-  return summaries.filter((item): item is GmailDraftSummary => Boolean(item));
-}
-
-export async function readDraft(token: string, id: string): Promise<{ subject: string; body: string }> {
-  const data = await googleJson<{ message?: { payload?: GmailPart } }>(
-    token,
-    `https://gmail.googleapis.com/gmail/v1/users/me/drafts/${encodeURIComponent(id)}?format=full`,
-  );
-  const payload = data.message?.payload;
-  return { subject: headerValue(payload, "subject"), body: draftText(payload) };
+/** The account's send-as name and signature, including fonts and pictures. */
+export async function readGmailIdentity(token: string): Promise<GmailIdentity> {
+  const data = await googleJson<{
+    sendAs?: { sendAsEmail?: string; displayName?: string; signature?: string; isPrimary?: boolean; isDefault?: boolean }[];
+  }>(token, "https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs");
+  const list = data.sendAs ?? [];
+  const chosen = list.find((item) => item.isDefault) ?? list.find((item) => item.isPrimary) ?? list[0];
+  return {
+    email: chosen?.sendAsEmail ?? "",
+    displayName: chosen?.displayName ?? "",
+    signatureHtml: chosen?.signature ?? "",
+  };
 }

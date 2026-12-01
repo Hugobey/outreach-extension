@@ -12,7 +12,7 @@ function available(step: StepId, hasSheet: boolean, hasCampaign: boolean, hasApp
 }
 
 export function App() {
-  const { state, go, notice } = useOutreach();
+  const { state, go, notice, disconnect } = useOutreach();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const index = Math.max(0, STEP_ORDER.findIndex((step) => step.id === state.step));
   const hasApproved = Boolean(state.campaign?.prospects.some((prospect) => prospect.review === "approved"));
@@ -34,12 +34,15 @@ export function App() {
           <Gem />
           <div>
             <strong>MobileGems</strong>
-            <span>Outreach</span>
+            <span>{state.account?.email || "Outreach"}</span>
           </div>
         </div>
-        <button type="button" className="icon-button" aria-label="Settings" onClick={() => setSettingsOpen((open) => !open)}>
-          ···
-        </button>
+        <div className="top-actions">
+          {state.account && <button type="button" className="text-button" data-action="log-out" onClick={() => void disconnect()}>Log out</button>}
+          <button type="button" className="icon-button" aria-label="Settings" onClick={() => setSettingsOpen((open) => !open)}>
+            ···
+          </button>
+        </div>
       </header>
       <nav className="rail" aria-label="Workflow">
         <div className="rail-meta">

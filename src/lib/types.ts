@@ -109,6 +109,8 @@ export type QueueMeta = {
 
 export type Settings = {
   senderName: string;
+  signatureHtml: string;
+  reviewFilter: string;
   intervalSeconds: number;
   jitterSeconds: number;
   dailyLimit: number;

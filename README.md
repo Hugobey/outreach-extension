@@ -39,7 +39,7 @@ Scopes:
 - `drive.metadata.readonly` lists spreadsheet names, not file contents.
 - `gmail.send` sends as the signed-in user.
 - `gmail.metadata` checks Sent for a message id. It does not read the inbox.
-- `gmail.compose` reads draft subjects and bodies so a Gmail template can be copied in. The original draft is not changed.
+- `gmail.settings.basic` reads the Gmail signature and the send-as name. It does not read the inbox.
 
 Adding these scopes means reloading the extension and connecting again. Stay on the Testing consent screen. Do not publish the OAuth client.
 

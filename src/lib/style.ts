@@ -181,6 +181,8 @@ export const DEFAULT_TEMPLATES: Template[] = [
 
 export const DEFAULT_SETTINGS = {
   senderName: "",
+  signatureHtml: "",
+  reviewFilter: "all",
   intervalSeconds: 45,
   jitterSeconds: 15,
   dailyLimit: 20,

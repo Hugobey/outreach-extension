@@ -203,5 +203,20 @@ test("the raw message carries a stable id and does not contain a token", () => {
   const decoded = Buffer.from(raw.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
   assert.match(decoded, /Message-ID: <campaign\.row-1@outreach\.mobilegems>/);
   assert.match(decoded, /X-MobileGems-Key: campaign:row-1/);
-  assert.doesNotMatch(decoded, /access_token|refresh_token|client_secret/);
+  assert.doesNotMatch(decoded, /access_token|refresh_token|client_secret|From: .*Moi/i);
+  const named = buildRawMessage({
+    to: "maya@northstar.example",
+    subject: "A note",
+    body: "Hi Maya,",
+    messageId: "campaign.row-1@outreach.mobilegems",
+    campaignKey: "campaign:row-1",
+    fromName: "Hugo Blanchart",
+    fromEmail: "hugo@helixgrowth.example",
+    signatureHtml: `<div><font face="Georgia, serif">Hugo</font><br><img src="https://lh3.googleusercontent.com/a/logo.png"></div>`,
+  });
+  const withName = Buffer.from(named.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+  assert.match(withName, /From: "Hugo Blanchart" <hugo@helixgrowth\.example>/);
+  assert.match(withName, /multipart\/alternative/);
+  assert.match(withName, /lh3\.googleusercontent\.com\/a\/logo\.png/);
+  assert.doesNotMatch(withName, /\bMoi\b/);
 });

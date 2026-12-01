@@ -113,6 +113,9 @@ async function dispatchOne(state: PersistedState): Promise<void> {
         body: prospect.body,
         messageId: prospect.messageHeaderId,
         campaignKey: `${currentState.campaign.id}:${prospect.id}`,
+        fromName: currentState.settings.senderName,
+        fromEmail: currentState.account?.email ?? "",
+        signatureHtml: currentState.settings.signatureHtml,
       }),
     );
     if (!sent.id) {

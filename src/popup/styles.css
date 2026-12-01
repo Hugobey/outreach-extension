@@ -71,7 +71,17 @@ a { color: var(--ice); }
 
 .brand strong { display: block; font-size: 14px; letter-spacing: -0.03em; }
 
-.brand span { display: block; color: var(--muted); font-size: 12px; }
+.brand span {
+  display: block;
+  max-width: 46vw;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 
 .gem {
   width: 28px;
@@ -378,6 +388,73 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
   height: 100%;
   resize: none;
   overflow: auto;
+}
+
+.review-screen.open-detail.mail-tall .detail-facts,
+.review-screen.open-detail.mail-tall .mail-meta {
+  display: none;
+}
+
+.review-screen.open-detail .field-message .mail-editor-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.review-screen.open-detail .mail-editor {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+
+.mail-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.mail-toolbar button,
+.mail-toolbar select {
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  padding: 0 8px;
+}
+
+.mail-toolbar button { font-weight: 700; }
+
+.color-swatch input {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.mail-editor {
+  min-height: 180px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--sunken);
+  overflow: auto;
+  line-height: 1.45;
+}
+
+.mail-editor img,
+.signature-preview img { max-width: 100%; height: auto; }
+
+.signature-preview {
+  flex: none;
+  max-height: 30%;
+  overflow: auto;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
 }
 
 .send-check {

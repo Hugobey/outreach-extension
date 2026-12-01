@@ -1,3 +1,6 @@
+import { htmlToText } from "./google.ts";
+import { looksLikeHtml } from "./signature.ts";
+
 export function base64UrlUtf8(value: string): string {
   const bytes = new TextEncoder().encode(value);
   let binary = "";
@@ -22,18 +25,76 @@ export function messageHeaderId(campaignId: string, prospectId: string): string 
   return `${clean(campaignId)}.${clean(prospectId)}@outreach.mobilegems`;
 }
 
-export function buildRawMessage(input: { to: string; subject: string; body: string; messageId: string; campaignKey: string }): string {
-  const lines = [
+function formatFrom(name: string, email: string): string {
+  const address = email.trim();
+  const display = name.trim();
+  if (!address) return "";
+  if (!display || /^(moi|me)$/i.test(display)) return `From: ${address}`;
+  const encoded = encodeHeader(display);
+  if (encoded.startsWith("=?")) return `From: ${encoded} <${address}>`;
+  return `From: "${display.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" <${address}>`;
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function plainToHtml(value: string): string {
+  return value
+    .split(/\n{2,}/)
+    .map((block) => `<p>${escapeHtml(block).replace(/\n/g, "<br>")}</p>`)
+    .join("");
+}
+
+export function buildRawMessage(input: {
+  to: string;
+  subject: string;
+  body: string;
+  messageId: string;
+  campaignKey: string;
+  fromName?: string;
+  fromEmail?: string;
+  signatureHtml?: string;
+}): string {
+  const from = formatFrom(input.fromName ?? "", input.fromEmail ?? "");
+  const signature = (input.signatureHtml ?? "").trim();
+  const rich = looksLikeHtml(input.body) || signature.length > 0;
+  const headers = [
+    from,
     `To: ${input.to}`,
     `Subject: ${encodeHeader(input.subject)}`,
     `Date: ${new Date().toUTCString()}`,
     `Message-ID: <${input.messageId}>`,
     `X-MobileGems-Key: ${input.campaignKey}`,
     "MIME-Version: 1.0",
-    "Content-Type: text/plain; charset=UTF-8",
-    "Content-Transfer-Encoding: 8bit",
-    "",
-    input.body,
-  ];
-  return base64UrlUtf8(lines.join("\r\n"));
+  ].filter(Boolean);
+
+  if (!rich) {
+    return base64UrlUtf8([...headers, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: 8bit", "", input.body].join("\r\n"));
+  }
+
+  const boundary = `mg_${input.messageId.replace(/[^a-z0-9]/gi, "").slice(0, 24) || "mail"}`;
+  const plainBody = looksLikeHtml(input.body) ? htmlToText(input.body) : input.body;
+  const htmlBody = looksLikeHtml(input.body) ? input.body : plainToHtml(input.body);
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#222222">${htmlBody}${signature ? `<div>${signature}</div>` : ""}</div>`;
+  const plain = signature ? `${plainBody}\n\n${htmlToText(signature)}`.trim() : plainBody;
+  return base64UrlUtf8(
+    [
+      ...headers,
+      `Content-Type: multipart/alternative; boundary="${boundary}"`,
+      "",
+      `--${boundary}`,
+      "Content-Type: text/plain; charset=UTF-8",
+      "Content-Transfer-Encoding: 8bit",
+      "",
+      plain,
+      `--${boundary}`,
+      "Content-Type: text/html; charset=UTF-8",
+      "Content-Transfer-Encoding: 8bit",
+      "",
+      html,
+      `--${boundary}--`,
+      "",
+    ].join("\r\n"),
+  );
 }
