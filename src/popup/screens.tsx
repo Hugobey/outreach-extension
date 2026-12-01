@@ -565,6 +565,16 @@ export function SendScreen() {
         <div className="stat"><b>{plan.suppressedExcluded}</b><span>Suppressed</span></div>
         <div className="stat"><b>{formatDuration(plan.estimatedMs)}</b><span>Estimated duration</span></div>
       </div>
+      <Field label="Daily cap">
+        <input
+          data-action="daily-limit"
+          type="number"
+          min={1}
+          max={200}
+          value={state.settings.dailyLimit}
+          onChange={(event) => updateSettings({ dailyLimit: Number(event.target.value) })}
+        />
+      </Field>
       <Field label="Emails to send">
         <input
           data-action="send-count"
@@ -584,7 +594,7 @@ export function SendScreen() {
           onBlur={(event) => commitCount(event.target.value)}
         />
       </Field>
-      <p className="lede">{plan.available} approved {plan.available === 1 ? "email is" : "emails are"} ready for this run. The daily cap is {state.settings.dailyLimit}.</p>
+      <p className="lede">{plan.available} approved {plan.available === 1 ? "email is" : "emails are"} ready under this daily cap. The cap is the same one as in Settings, from 1 to 200. The queue stops once today’s sends reach it.</p>
       <p className="lede">Messages leave one at a time, with {state.settings.intervalSeconds}s between them plus up to {state.settings.jitterSeconds}s of variation. That pause prevents an accidental burst. It does not change inbox placement.</p>
       <p className="lede">Gmail accepting a message does not mean it will reach the inbox. Gmail’s own limits still apply.{plan.heldByLimit ? ` ${plan.heldByLimit} approved emails stay back for a later day.` : ""}{plan.heldForLater ? ` ${plan.heldForLater} approved emails stay back for a later run.` : ""}</p>
       {state.campaign?.mode === "sample" && <p className="notice warn">Sample mode records a preview only. Nothing is delivered.</p>}
