@@ -319,7 +319,7 @@ export function ReviewScreen() {
   const prospects = state.campaign?.prospects ?? [];
   const [openId, setOpenId] = useState("");
   const [message, setMessage] = useState("");
-  const [mailTall, setMailTall] = useState(false);
+  const [mailTall, setMailTall] = useState(true);
   const statuses = useMemo(() => {
     const counts = new Map<string, number>();
     for (const item of prospects) counts.set(sheetStatus(item), (counts.get(sheetStatus(item)) ?? 0) + 1);
@@ -452,6 +452,7 @@ export function ReviewScreen() {
         <aside className="detail-sheet" aria-label="Email details">
           <div className="review-head">
             <strong title={displayName(openRow)}>{displayName(openRow)}</strong>
+            <TextButton onClick={() => setMailTall((open) => !open)}>{mailTall ? "Show contact" : "Full height"}</TextButton>
             <TextButton onClick={() => setOpenId("")}>Close</TextButton>
           </div>
           <div className="split">
@@ -475,10 +476,6 @@ export function ReviewScreen() {
                 <Field label="Subject"><input value={subject} onChange={(event) => setSubject(event.target.value)} onBlur={saveEdits} /></Field>
               </div>
               <div className="field-message">
-                <div className="review-head">
-                  <span className="label">Message</span>
-                  <TextButton onClick={() => setMailTall((open) => !open)}>{mailTall ? "Show contact" : "Full height"}</TextButton>
-                </div>
                 <MailEditor
                   label="Message"
                   value={body}
