@@ -229,8 +229,7 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 
 .review-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 8px;
+  gap: 6px;
   text-align: left;
   width: 100%;
   background: var(--raise);
@@ -241,7 +240,41 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 
 .review-row.on { border-color: rgba(61, 220, 151, 0.45); }
 
-.review-row:disabled { opacity: 0.72; cursor: default; }
+.review-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.review-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.name-button {
+  font-weight: 560;
+  color: var(--text);
+}
+
+.icon-pen {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+}
+
+.icon-pen.on { border-color: rgba(61, 220, 151, 0.45); color: var(--accent); }
+
+.icon-pen:disabled { opacity: 0.4; cursor: default; }
 
 .review-row .who {
   min-width: 0;
@@ -251,12 +284,20 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 }
 
 .review-row .snippet {
-  grid-column: 1 / -1;
+  margin: 0;
   color: var(--muted);
   font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.review-more {
+  margin: 0;
+  white-space: pre-wrap;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 .pill.good { color: var(--accent); border-color: rgba(61, 220, 151, 0.4); }

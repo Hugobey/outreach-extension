@@ -3,6 +3,32 @@ import type { NameKind } from "./types.ts";
 const COMPANY_WORD =
   /^(inc|llc|ltd|gmbh|corp|corporation|company|studio|studios|labs|lab|games|game|digital|apps|app|team|group|holdings|co|ltda|sarl|sas|oy|ab)$/i;
 
+const LEGAL_SUFFIX =
+  /^(inc|llc|ltd|gmbh|corp|co|plc|lp|llp|ag|sa|sas|sarl|oy|ab|ltda|pc|pllc|nv|bv|srl|sl)$/i;
+
+const SOFT_SHORT = /^(lab|app|game)$/i;
+
+/** Title-case a shouted word when it is not a short acronym or legal suffix. "MUZZA" becomes "Muzza". "HQ LLC" stays. */
+export function softenCaps(value: string): string {
+  return value
+    .trim()
+    .replace(/\S+/g, (word) => {
+      const core = word.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "");
+      if (!core) return word;
+      const letters = core.replace(/[^\p{L}]/gu, "");
+      if (!letters) return word;
+      const shouted = letters === letters.toLocaleUpperCase() && letters !== letters.toLocaleLowerCase();
+      if (!shouted) return word;
+      const bare = core.replace(/[.’']/g, "");
+      if (LEGAL_SUFFIX.test(bare)) return word;
+      if ([...letters].length <= 3 && !SOFT_SHORT.test(bare)) return word;
+      const softened = core.charAt(0).toLocaleUpperCase() + core.slice(1).toLocaleLowerCase();
+      return word.replace(core, softened);
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function sameText(a?: string, b?: string): boolean {
   const left = (a ?? "").trim().toLowerCase().replace(/\s+/g, " ");
   const right = (b ?? "").trim().toLowerCase().replace(/\s+/g, " ");

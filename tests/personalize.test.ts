@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { appStoreTrackerLink } from "../src/lib/mapping.ts";
+import { softenCaps } from "../src/lib/names.ts";
 import { personalizeMessage } from "../src/lib/personalize.ts";
 import { LOCKED_RULES, withVariants } from "../src/lib/style.ts";
 import type { Rule, Template } from "../src/lib/types.ts";
@@ -152,6 +153,20 @@ test("a disabled condition falls back to the base template", () => {
   const message = personalizeMessage(subject, template.body, { full_name: "Maya Ellison", company_name: "Northstar" }, LOCKED_RULES, variants);
   assert.match(message.body, /^Hi Maya,/);
   assert.doesNotMatch(message.body, /SHOULD NOT APPEAR/);
+});
+
+test("softens a shouted name and keeps a short company suffix", () => {
+  assert.equal(softenCaps("MUZZA"), "Muzza");
+  assert.equal(softenCaps("HQ LLC"), "HQ LLC");
+  assert.equal(softenCaps("MAYA ELLISON"), "Maya Ellison");
+  assert.equal(softenCaps("NORTHSTAR LAB"), "Northstar Lab");
+  assert.equal(softenCaps("iPhone"), "iPhone");
+  const company = personalizeMessage(subject, "Hello {{company_name}}.", { full_name: "MUZZA", company_name: "MUZZA", app_name: "MUZZA" }, LOCKED_RULES);
+  assert.equal(company.context.company_name, "Muzza");
+  assert.match(company.body, /^Hi Muzza team,/);
+  const legal = personalizeMessage(subject, "Hello {{company_name}}.", { full_name: "HQ LLC", company_name: "HQ LLC" }, LOCKED_RULES);
+  assert.equal(legal.context.company_name, "HQ LLC");
+  assert.match(legal.body, /^Hi HQ LLC team,/);
 });
 
 test("one template greets a first name, a last name, a company, and no name", () => {

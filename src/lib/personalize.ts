@@ -1,5 +1,5 @@
 import { appStoreTrackerLink, normalizeEmail } from "./mapping.ts";
-import { classifyContact, isPersonName, looksLikeCompany, parseContact, sameText } from "./names.ts";
+import { classifyContact, isPersonName, looksLikeCompany, parseContact, sameText, softenCaps } from "./names.ts";
 import type { Condition, Rule, TemplateVariant } from "./types.ts";
 
 export function normalizeFields(input: Record<string, string>): Record<string, string> {
@@ -11,6 +11,9 @@ export function normalizeFields(input: Record<string, string>): Record<string, s
     fields.full_name = "";
   }
   if (fields.email) fields.email = normalizeEmail(fields.email);
+  for (const key of ["first_name", "last_name", "full_name", "company_name", "app_name"] as const) {
+    if (fields[key]) fields[key] = softenCaps(fields[key]);
+  }
 
   if (fields.full_name) {
     const parsed = parseContact(fields.full_name);

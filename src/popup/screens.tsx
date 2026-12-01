@@ -251,13 +251,22 @@ function messageStart(body: string): string {
   return text.length > 90 ? `${text.slice(0, 90).trimEnd()}…` : text;
 }
 
+function PenIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+      <path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" />
+    </svg>
+  );
+}
+
 export function ReviewScreen() {
   const { state, updateProspect, setReview, go } = useOutreach();
   const prospects = state.campaign?.prospects ?? [];
   const contactRows = prospects.filter((item) => isToContact(item.fields.status));
-  const [openId, setOpenId] = useState(contactRows[0]?.id ?? "");
+  const [editingId, setEditingId] = useState("");
+  const [moreId, setMoreId] = useState("");
   const [message, setMessage] = useState("");
-  const prospect = contactRows.find((item) => item.id === openId) ?? contactRows[0];
+  const prospect = prospects.find((item) => item.id === editingId && isToContact(item.fields.status));
   const contactIndex = prospect ? contactRows.findIndex((item) => item.id === prospect.id) : -1;
   const [subject, setSubject] = useState(prospect?.subject ?? "");
   const [body, setBody] = useState(prospect?.body ?? "");
@@ -269,9 +278,13 @@ export function ReviewScreen() {
   const saveEdits = () => {
     if (prospect) updateProspect(prospect.id, { subject, body });
   };
+  const editContact = (id: string) => {
+    setEditingId(id);
+    setMoreId("");
+  };
   const openContact = (index: number) => {
     const next = contactRows[index];
-    if (next) setOpenId(next.id);
+    if (next) editContact(next.id);
   };
   const act = (review: "approved" | "pending") => {
     if (!prospect) return;
@@ -279,67 +292,83 @@ export function ReviewScreen() {
     setMessage(reason);
     if (!reason && review === "approved") openContact(contactIndex + 1);
   };
-  const links = prospect
-    ? [
-        ["Website", withLink(prospect.fields.website ?? "")],
-        ["App Store", withLink(prospect.fields.app_store_url ?? "")],
-        ["App Store Tracker", prospect.fields.appstoretracker_url ?? ""],
-        ["Google Play", withLink(prospect.fields.play_store_url ?? "")],
-      ].filter((entry): entry is [string, string] => Boolean(entry[1]))
-    : [];
 
   return (
     <section className="stack">
       <div className="review-head">
         <p className="count" data-count="reviewed">{contactRows.filter((item) => item.review === "approved").length} of {contactRows.length} to-contact rows approved.</p>
       </div>
-      <p className="lede">Every row is listed. Previous and next stay inside rows marked “to contact”. Other statuses are shown and are not sent.</p>
+      <p className="lede">Every row is listed. See more shows the message. The pen opens the email so you can edit it. Previous and next stay inside rows marked “to contact”.</p>
       <div className="review-list">
         {prospects.map((item) => {
           const openable = isToContact(item.fields.status);
+          const editing = prospect?.id === item.id;
+          const more = moreId === item.id && !editing;
+          const links = [
+            ["Website", withLink(item.fields.website ?? "")],
+            ["App Store", withLink(item.fields.app_store_url ?? "")],
+            ["App Store Tracker", item.fields.appstoretracker_url ?? ""],
+            ["Google Play", withLink(item.fields.play_store_url ?? "")],
+          ].filter((entry): entry is [string, string] => Boolean(entry[1]));
           return (
-            <button
-              key={item.id}
-              type="button"
-              className={`review-row ${item.id === prospect?.id ? "on" : ""}`}
-              disabled={!openable}
-              onClick={() => setOpenId(item.id)}
-            >
-              <span className="who"><strong>{displayName(item)}</strong> · {item.to || "No email"}</span>
-              <span className={`pill ${isToContact(item.fields.status) ? "" : "warn"}`}>{sheetStatus(item)}</span>
-              <span className="snippet">{messageStart(item.body)}</span>
-            </button>
+            <article key={item.id} className={`review-row ${editing ? "on" : ""}`}>
+              <div className="review-top">
+                <span className="who">
+                  {openable ? (
+                    <button type="button" className="text-button name-button" onClick={() => editContact(item.id)}>{displayName(item)}</button>
+                  ) : (
+                    <strong>{displayName(item)}</strong>
+                  )}
+                  {" · "}{item.to || "No email"}
+                </span>
+                <span className="review-tools">
+                  <span className={`pill ${openable ? "" : "warn"}`}>{sheetStatus(item)}</span>
+                  <TextButton data-action="see-more" onClick={() => setMoreId(more ? "" : item.id)}>{more ? "See less" : "See more"}</TextButton>
+                  <button
+                    type="button"
+                    className={`icon-pen ${editing ? "on" : ""}`}
+                    aria-label={`Edit email to ${item.to || displayName(item)}`}
+                    disabled={!openable}
+                    onClick={() => editContact(item.id)}
+                  >
+                    <PenIcon />
+                  </button>
+                </span>
+              </div>
+              {!more && !editing && <p className="snippet">{messageStart(item.body)}</p>}
+              {more && <p className="review-more">{item.body}</p>}
+              {editing && (
+                <div className="split">
+                  <article className="card stack">
+                    <h2 className="person">{displayName(item)}</h2>
+                    {nameKindLabel(item.fields.name_kind) && <p className="meta">{nameKindLabel(item.fields.name_kind)}</p>}
+                    <p className="meta">{item.to || "No email address"}</p>
+                    <p className="meta">{[item.fields.app_label || item.fields.app_name || item.fields.company_name, item.fields.industry].filter(Boolean).join(" · ")}</p>
+                    <div className="links">
+                      {links.map(([label, href]) => <a key={label} href={href} target="_blank" rel="noreferrer">{label}</a>)}
+                    </div>
+                    <span className={`pill ${tone(item.validation.status === "valid" ? "Valid" : item.validation.status === "unverified" ? "Unverified" : "Invalid")}`}>
+                      {item.validation.status}
+                    </span>
+                    <p className="samples">{item.validation.reason}</p>
+                    {!!item.warnings.length && <ul className="warning-list">{item.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
+                  </article>
+                  <article className="card stack">
+                    <Field label="To"><input value={item.to} readOnly /></Field>
+                    <Field label="Subject"><input value={subject} onChange={(event) => setSubject(event.target.value)} onBlur={saveEdits} /></Field>
+                    <Field label="Message"><textarea value={body} onChange={(event) => setBody(event.target.value)} onBlur={saveEdits} /></Field>
+                  </article>
+                </div>
+              )}
+            </article>
           );
         })}
       </div>
-      {prospect && (
-        <div className="split">
-          <article className="card stack">
-            <h2 className="person">{displayName(prospect)}</h2>
-            {nameKindLabel(prospect.fields.name_kind) && <p className="meta">{nameKindLabel(prospect.fields.name_kind)}</p>}
-            <p className="meta">{prospect.to || "No email address"}</p>
-            <p className="meta">{[prospect.fields.app_label || prospect.fields.app_name || prospect.fields.company_name, prospect.fields.industry].filter(Boolean).join(" · ")}</p>
-            <div className="links">
-              {links.map(([label, href]) => <a key={label} href={href} target="_blank" rel="noreferrer">{label}</a>)}
-            </div>
-            <span className={`pill ${tone(prospect.validation.status === "valid" ? "Valid" : prospect.validation.status === "unverified" ? "Unverified" : "Invalid")}`}>
-              {prospect.validation.status}
-            </span>
-            <p className="samples">{prospect.validation.reason}</p>
-            {!!prospect.warnings.length && <ul className="warning-list">{prospect.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
-          </article>
-          <article className="card stack">
-            <Field label="To"><input value={prospect.to} readOnly /></Field>
-            <Field label="Subject"><input value={subject} onChange={(event) => setSubject(event.target.value)} onBlur={saveEdits} /></Field>
-            <Field label="Message"><textarea value={body} onChange={(event) => setBody(event.target.value)} onBlur={saveEdits} /></Field>
-          </article>
-        </div>
-      )}
       <div className="dock">
         <div className="pager">
           <Quiet data-action="previous" disabled={contactIndex <= 0} onClick={() => openContact(contactIndex - 1)}>Previous</Quiet>
-          <span className="count">{contactRows.length ? contactIndex + 1 : 0} / {contactRows.length}</span>
-          <Quiet data-action="next" disabled={contactIndex < 0 || contactIndex >= contactRows.length - 1} onClick={() => openContact(contactIndex + 1)}>Next</Quiet>
+          <span className="count">{contactRows.length ? Math.max(contactIndex, 0) + (contactIndex < 0 ? 0 : 1) : 0} / {contactRows.length}</span>
+          <Quiet data-action="next" disabled={contactRows.length === 0 || contactIndex >= contactRows.length - 1} onClick={() => openContact(contactIndex < 0 ? 0 : contactIndex + 1)}>Next</Quiet>
         </div>
         {message && <p className="notice warn" role="status">{message}</p>}
         <div className="actions">
