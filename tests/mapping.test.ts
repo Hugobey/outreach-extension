@@ -252,6 +252,14 @@ test("turns an App Store name and id into an App Store Tracker link", () => {
     appStoreTrackerLink("https://apps.apple.com/us/app/sylvi-language-penpals/id6478706305"),
     "https://www.appstoretracker.com/app/sylvi-language-penpals-6478706305",
   );
+  assert.equal(
+    appStoreTrackerLink("https://apps.apple.com/us/app/sylvi-language-penpals/id6478706305?uo=4", "Other Name"),
+    "https://www.appstoretracker.com/app/sylvi-language-penpals-6478706305",
+  );
+  assert.equal(
+    appStoreTrackerLink("https://apps.apple.com/us/app/id6478706305", "Sylvi: Language Penpals"),
+    "https://www.appstoretracker.com/app/sylvi-language-penpals-6478706305",
+  );
   assert.equal(appStoreTrackerLink("https://apps.apple.com/app/id6754189283"), "https://www.appstoretracker.com/app/6754189283");
   assert.equal(appStoreTrackerLink("https://play.google.com/store/apps/details?id=app.northstar"), "");
 });

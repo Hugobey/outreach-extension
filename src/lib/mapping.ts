@@ -100,8 +100,17 @@ export function isAppStoreUrl(value: string): boolean {
   return /apps\.apple\.com|itunes\.apple\.com/i.test(value);
 }
 
-/** App Store path `name/id123` becomes the App Store Tracker slug `name-123`. */
-export function appStoreTrackerLink(url: string | undefined): string {
+function trackerNameSlug(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/** App Store path `name/id123` becomes the App Store Tracker slug `name-123`. An id-only path uses the app name. */
+export function appStoreTrackerLink(url: string | undefined, appName?: string): string {
   const match = (url ?? "").match(/\/app\/(?:([^/?#]+)\/)?id(\d+)/i);
   if (!match) return "";
   let rawName = match[1] ?? "";
@@ -110,8 +119,10 @@ export function appStoreTrackerLink(url: string | undefined): string {
   } catch {
     rawName = match[1] ?? "";
   }
-  rawName = rawName.replace(/\/+$/, "");
-  const name = /^id\d+$/i.test(rawName) ? "" : rawName;
+  const fromUrl = trackerNameSlug(rawName);
+  const fromName = /^id\d+$/i.test(fromUrl) ? "" : fromUrl;
+  const fallback = trackerNameSlug(appName ?? "");
+  const name = fromName || (/^id\d+$/i.test(fallback) ? "" : fallback);
   const slug = name ? `${name}-${match[2]}` : match[2];
   return `https://www.appstoretracker.com/app/${slug}`;
 }
