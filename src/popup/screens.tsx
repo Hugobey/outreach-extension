@@ -343,27 +343,27 @@ export function ReviewScreen() {
               className={`review-row ${open ? "on" : ""} ${willSend ? "will-send" : sendable ? "hold" : "blocked"}`}
               onClick={() => showLead(item.id)}
             >
-              <div className="review-top">
-                <span className="who">
-                  {sendable ? (
-                    <input
-                      className="send-check"
-                      type="checkbox"
-                      checked={willSend}
-                      aria-label={`Include ${name} in the send`}
-                      onClick={(event) => event.stopPropagation()}
-                      onChange={(event) => toggleSend(item, event.target.checked)}
-                    />
-                  ) : (
-                    <span className="send-check spacer" aria-hidden="true" />
-                  )}
-                  <span className="who-name" title={name}>{name}</span>
-                </span>
-                <span className={`pill ${willSend ? "good" : sendable ? "" : "warn"}`}>{willSend ? "Send" : sendable ? "Hold" : sheetStatus(item)}</span>
-              </div>
-              <div className="review-copy">
-                <p className="who-email" title={email}>{email}</p>
-                <p className="snippet" title={item.body}>{item.body.replace(/\s+/g, " ").trim()}</p>
+              <div className="review-main">
+                {sendable ? (
+                  <input
+                    className="send-check"
+                    type="checkbox"
+                    checked={willSend}
+                    aria-label={`Include ${name} in the send`}
+                    onClick={(event) => event.stopPropagation()}
+                    onChange={(event) => toggleSend(item, event.target.checked)}
+                  />
+                ) : (
+                  <span className="send-check spacer" aria-hidden="true" />
+                )}
+                <div className="review-copy">
+                  <div className="review-title">
+                    <span className="who-name" title={name}>{name}</span>
+                    <span className={`pill ${willSend ? "good" : sendable ? "" : "warn"}`}>{willSend ? "Send" : sendable ? "Hold" : sheetStatus(item)}</span>
+                  </div>
+                  <p className="who-email" title={email}>{email}</p>
+                  <p className="snippet" title={item.body}>{item.body.replace(/\s+/g, " ").trim()}</p>
+                </div>
               </div>
               <div className="review-tools">
                 <TextButton data-action="see-more" onClick={(event) => { event.stopPropagation(); toggleLead(item.id); }}>{open ? "See less" : "See more"}</TextButton>
