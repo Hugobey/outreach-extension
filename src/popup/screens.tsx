@@ -167,8 +167,8 @@ export function TemplateScreen() {
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => setDraft(template), [template]);
   const mapped = new Set(state.mappings.map((item) => item.field));
-  const variables = ["greeting", "name_or_company", "app_name", "app_label", "sender_name"];
-  for (const field of ["first_name", "last_name", "company_name", "industry"] as const) {
+  const variables = ["greeting", "first_name", "company_name", "app_name", "app_label", "sender_name"];
+  for (const field of ["last_name", "industry"] as const) {
     if (mapped.has(field)) variables.push(field);
   }
   if (!draft) return null;
@@ -204,7 +204,7 @@ export function TemplateScreen() {
   return (
     <section className="stack">
       <h1>Template</h1>
-      <p className="lede">One subject and one message. Point in the subject or the message, then insert a variable at the cursor. Name or company reads the Contact column: a person’s name when that contact is a person, and the contact itself when it is a company. App name is the app name column.</p>
+      <p className="lede">One subject and one message. Point in the subject or the message, then insert a variable at the cursor. The Contact column is either a person or a company. A person fills {"{{first_name}}"} and the note starts “Hi Maya,”. A company fills {"{{company_name}}"} and the note starts “Hi Northstar Lab team,”.</p>
       <div className="card stack">
         <p className="label">Import a Gmail draft</p>
         <p className="lede">This copies one draft into the template. The original draft stays in Gmail. If a template does not appear, open it in Gmail first.</p>

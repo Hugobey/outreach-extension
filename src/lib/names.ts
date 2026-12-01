@@ -74,8 +74,8 @@ export function classifyContact(fields: {
   const full = (fields.full_name ?? "").trim();
   const contact = full || [first, last].filter(Boolean).join(" ");
   if (first && isPersonName(first, company, app)) return "first_name";
-  if (contact && (sameText(contact, company) || sameText(contact, app) || looksLikeCompany(contact))) return "company";
   if (!first && last && isPersonName(last, company, app)) return "last_name";
+  if (contact && !isPersonName(contact, company, app)) return "company";
   return "none";
 }
 

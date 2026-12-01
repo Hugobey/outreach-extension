@@ -90,21 +90,26 @@ export function applyRules(fields: Record<string, string>, rules: Rule[]): Recor
   return out;
 }
 
-/** Person name from the Contact column, or that same contact when it is a company. */
+/** First name when the contact is a person. Company name when the contact is a company. */
 export function nameOrCompany(fields: Record<string, string>): string {
-  const company = (fields.company_name ?? "").trim();
-  const app = (fields.app_name ?? "").trim();
   const kind = fields.name_kind || "";
-  if (kind === "first_name" || kind === "last_name") {
-    const full = (fields.full_name ?? "").trim();
-    if (full && isPersonName(full, company, app)) return full;
-    const joined = [fields.first_name, fields.last_name].map((part) => (part ?? "").trim()).filter(Boolean).join(" ");
-    if (joined && isPersonName(joined, company, app)) return joined;
-  }
-  if (company) return company;
+  if (kind === "first_name" && (fields.first_name ?? "").trim()) return fields.first_name.trim();
+  if (kind === "last_name" && (fields.last_name ?? "").trim()) return fields.last_name.trim();
+  if ((fields.company_name ?? "").trim()) return fields.company_name.trim();
   const contact = (fields.full_name ?? "").trim();
-  if (contact && !isPersonName(contact, company, app)) return contact;
+  if (contact && !isPersonName(contact, fields.company_name, fields.app_name)) return contact;
   return "";
+}
+
+/** A company contact fills {{company_name}}. A person with no company column fills {{first_name}}. */
+export function adaptRecipientTokens(template: string, fields: Record<string, string>): string {
+  const kind = fields.name_kind || "none";
+  if (kind === "company") return template.replace(/\{\{\s*first_name\s*\}\}/gi, "{{company_name}}");
+  if ((kind === "first_name" || kind === "last_name") && !(fields.company_name ?? "").trim()) {
+    const token = kind === "last_name" ? "last_name" : "first_name";
+    return template.replace(/\{\{\s*company_name\s*\}\}/gi, `{{${token}}}`);
+  }
+  return template;
 }
 
 export function greetingFor(fields: Record<string, string>): string {
@@ -205,6 +210,8 @@ export function personalizeMessage(
   const variant = variants?.find((item) => item.enabled && item.kind === kind);
   const sourceBody = withoutTrackerCopy(variant?.body || body);
   const mailFields = { ...context, appstoretracker_url: "" };
-  const rendered = renderTemplate(variant?.subject || subject, variant ? sourceBody : ensureGreeting(sourceBody), mailFields);
+  const mailSubject = adaptRecipientTokens(variant?.subject || subject, context);
+  const mailBody = variant ? sourceBody : ensureGreeting(adaptRecipientTokens(sourceBody, context));
+  const rendered = renderTemplate(mailSubject, mailBody, mailFields);
   return { subject: rendered.subject, body: withoutTrackerCopy(rendered.body), context };
 }

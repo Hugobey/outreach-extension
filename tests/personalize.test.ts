@@ -183,8 +183,9 @@ test("one template greets a first name, a last name, a company, and no name", ()
 
 test("name or company reads the contact column, and app name stays its own field", () => {
   const person = personalizeMessage("Hello", "For {{name_or_company}}.", { full_name: "Maya Ellison" }, LOCKED_RULES);
-  assert.equal(person.context.name_or_company, "Maya Ellison");
-  assert.match(person.body, /For Maya Ellison\./);
+  assert.equal(person.context.first_name, "Maya");
+  assert.equal(person.context.name_or_company, "Maya");
+  assert.match(person.body, /For Maya\./);
   const single = personalizeMessage("Hello", "{{name_or_company}}", { full_name: "Maya" }, LOCKED_RULES);
   assert.equal(single.context.name_or_company, "Maya");
   const company = personalizeMessage("Hello", "For {{name_or_company}}.", { full_name: "Northstar Lab" }, LOCKED_RULES);
@@ -199,6 +200,47 @@ test("name or company reads the contact column, and app name stays its own field
   assert.equal(brand.context.name_kind, "company");
   assert.equal(brand.context.name_or_company, "Kindred");
   assert.match(brand.body, /Kindred about Kindred/);
+});
+
+test("a contact that is a person uses the first name, and a company contact uses the company name", () => {
+  const person = personalizeMessage(
+    "Note for {{company_name}}",
+    "Hi {{company_name}},\n\nI wrote to {{company_name}} about {{app_name}}.",
+    { full_name: "Maya Ellison", app_name: "Focus" },
+    LOCKED_RULES,
+  );
+  assert.equal(person.context.name_kind, "first_name");
+  assert.equal(person.subject, "Note for Maya");
+  assert.match(person.body, /^Hi Maya,\n\nI wrote to Maya about Focus\./);
+  const withCompany = personalizeMessage(
+    "Note",
+    "Hi {{first_name}},\n\nI saw {{company_name}}.",
+    { full_name: "Maya Ellison", company_name: "Northstar Lab", app_name: "Focus" },
+    LOCKED_RULES,
+  );
+  assert.match(withCompany.body, /^Hi Maya,\n\nI saw Northstar Lab\./);
+  const company = personalizeMessage(
+    "Note for {{first_name}}",
+    "Hi {{first_name}},\n\nI wrote to {{first_name}} about {{app_name}}.",
+    { full_name: "Northstar Lab", app_name: "Focus" },
+    LOCKED_RULES,
+  );
+  assert.equal(company.context.name_kind, "company");
+  assert.equal(company.context.company_name, "Northstar Lab");
+  assert.equal(company.context.first_name ?? "", "");
+  assert.equal(company.subject, "Note for Northstar Lab");
+  assert.match(company.body, /^Hi Northstar Lab team,\n\nI wrote to Northstar Lab about Focus\./);
+  const plainCompany = personalizeMessage(
+    "Note for {{first_name}}",
+    "I wrote to {{first_name}}.",
+    { full_name: "Bright Pixel Arcade Works" },
+    LOCKED_RULES,
+  );
+  assert.equal(plainCompany.context.name_kind, "company");
+  assert.equal(plainCompany.context.company_name, "Bright Pixel Arcade Works");
+  assert.equal(plainCompany.context.first_name ?? "", "");
+  assert.equal(plainCompany.subject, "Note for Bright Pixel Arcade Works");
+  assert.match(plainCompany.body, /^Hi Bright Pixel Arcade Works team,\n\nI wrote to Bright Pixel Arcade Works\./);
 });
 
 test("keeps the App Store Tracker link off the email", () => {
