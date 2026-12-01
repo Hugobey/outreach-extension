@@ -254,11 +254,12 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 
 .review-list {
   display: grid;
-  gap: 6px;
+  gap: 8px;
   align-content: start;
   overflow: auto;
   min-height: 96px;
   flex: 1;
+  padding: 2px 0 8px;
 }
 
 .detail-sheet {
@@ -288,7 +289,7 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 
 .review-row {
   display: grid;
-  gap: 4px;
+  gap: 6px;
   text-align: left;
   width: 100%;
   min-width: 0;
@@ -297,7 +298,7 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
   background: var(--raise);
   border: 1px solid var(--line);
   border-radius: 12px;
-  padding: 10px 12px;
+  padding: 12px 14px;
   cursor: pointer;
 }
 
@@ -307,9 +308,13 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
   border-color: rgba(61, 220, 151, 0.7);
   background: rgba(61, 220, 151, 0.08);
   box-shadow: inset 3px 0 0 var(--accent);
+  padding-left: 16px;
 }
 
-.review-row.hold { box-shadow: inset 3px 0 0 rgba(230, 177, 92, 0.7); }
+.review-row.hold {
+  box-shadow: inset 3px 0 0 rgba(230, 177, 92, 0.7);
+  padding-left: 16px;
+}
 
 .review-row.blocked { opacity: 0.72; }
 
@@ -321,12 +326,34 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
   min-width: 0;
 }
 
+.review-top .pill {
+  max-width: 92px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .review-tools {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 8px;
   min-width: 0;
+  margin-top: 2px;
+  padding-left: 24px;
+}
+
+.review-tools .text-button {
+  min-height: 28px;
+  height: 28px;
+  padding: 0;
+  font-size: 12px;
+}
+
+.review-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding-left: 24px;
 }
 
 .name-button,
@@ -349,8 +376,8 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   flex: none;
   border-radius: 8px;
   border: 1px solid var(--line);

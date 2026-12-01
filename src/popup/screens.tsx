@@ -246,12 +246,6 @@ function sheetStatus(prospect: PreparedProspect): string {
   return (prospect.fields.status ?? "").trim() || "empty";
 }
 
-function trimText(value: string, max: number): string {
-  const text = value.replace(/\s+/g, " ").trim();
-  if (text.length <= max) return text;
-  return `${text.slice(0, max - 1).trimEnd()}…`;
-}
-
 function PenIcon() {
   return (
     <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
@@ -363,12 +357,14 @@ export function ReviewScreen() {
                   ) : (
                     <span className="send-check spacer" aria-hidden="true" />
                   )}
-                  <span className="who-name" title={name}>{trimText(name, 16)}</span>
+                  <span className="who-name" title={name}>{name}</span>
                 </span>
-                <span className={`pill ${willSend ? "good" : sendable ? "" : "warn"}`}>{willSend ? "Send" : sendable ? "Hold" : trimText(sheetStatus(item), 14)}</span>
+                <span className={`pill ${willSend ? "good" : sendable ? "" : "warn"}`}>{willSend ? "Send" : sendable ? "Hold" : sheetStatus(item)}</span>
               </div>
-              <p className="who-email" title={email}>{trimText(email, 28)}</p>
-              <p className="snippet" title={item.body}>{trimText(item.body, 36)}</p>
+              <div className="review-copy">
+                <p className="who-email" title={email}>{email}</p>
+                <p className="snippet" title={item.body}>{item.body.replace(/\s+/g, " ").trim()}</p>
+              </div>
               <div className="review-tools">
                 <TextButton data-action="see-more" onClick={(event) => { event.stopPropagation(); toggleLead(item.id); }}>{open ? "See less" : "See more"}</TextButton>
                 <button
@@ -388,7 +384,7 @@ export function ReviewScreen() {
       {openRow && (
         <aside className="detail-sheet" aria-label="Email details">
           <div className="review-head">
-            <strong title={displayName(openRow)}>{trimText(displayName(openRow), 28)}</strong>
+            <strong title={displayName(openRow)}>{displayName(openRow)}</strong>
             <TextButton onClick={() => setOpenId("")}>Close</TextButton>
           </div>
           <div className="split">
