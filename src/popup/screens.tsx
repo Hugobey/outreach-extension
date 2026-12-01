@@ -539,11 +539,21 @@ export function ReviewScreen() {
 }
 
 export function SendScreen() {
-  const { state, startQueue, queueCommand, resolveUnknown, busy, go } = useOutreach();
+  const { state, startQueue, queueCommand, resolveUnknown, busy, go, updateSettings } = useOutreach();
   const [confirmed, setConfirmed] = useState(false);
+  const [editingCount, setEditingCount] = useState<string | null>(null);
   const plan = useMemo(() => planSend({ campaign: state.campaign, queue: state.queue, settings: state.settings, suppression: state.suppression }, Date.now()), [state]);
   const missingOptOut = (state.campaign?.prospects ?? []).filter((prospect) => prospect.review === "approved" && !hasOptOut(prospect.body)).length;
   const unknown = state.campaign?.prospects.find((prospect) => prospect.send === "unknown");
+  const countValue = editingCount ?? String(plan.willSend);
+  const commitCount = (raw: string) => {
+    const parsed = Math.round(Number(raw));
+    const next = raw.trim() === "" || !Number.isFinite(parsed)
+      ? plan.available
+      : Math.min(plan.available, Math.max(plan.available === 0 ? 0 : 1, parsed));
+    updateSettings({ sendBatch: next >= plan.available ? 0 : next });
+    setEditingCount(null);
+  };
   return (
     <section className="stack">
       <h1>Send approved mail</h1>
@@ -555,8 +565,28 @@ export function SendScreen() {
         <div className="stat"><b>{plan.suppressedExcluded}</b><span>Suppressed</span></div>
         <div className="stat"><b>{formatDuration(plan.estimatedMs)}</b><span>Estimated duration</span></div>
       </div>
+      <Field label="Emails to send">
+        <input
+          data-action="send-count"
+          type="number"
+          min={1}
+          max={Math.max(plan.available, 1)}
+          disabled={state.queue.running || plan.available === 0}
+          value={countValue}
+          onFocus={() => setEditingCount(String(plan.willSend))}
+          onChange={(event) => {
+            const raw = event.target.value;
+            setEditingCount(raw);
+            const parsed = Math.round(Number(raw));
+            if (!Number.isFinite(parsed) || parsed < 1) return;
+            updateSettings({ sendBatch: parsed >= plan.available ? 0 : Math.min(200, parsed) });
+          }}
+          onBlur={(event) => commitCount(event.target.value)}
+        />
+      </Field>
+      <p className="lede">{plan.available} approved {plan.available === 1 ? "email is" : "emails are"} ready for this run. The daily cap is {state.settings.dailyLimit}.</p>
       <p className="lede">Messages leave one at a time, with {state.settings.intervalSeconds}s between them plus up to {state.settings.jitterSeconds}s of variation. That pause prevents an accidental burst. It does not change inbox placement.</p>
-      <p className="lede">Gmail accepting a message does not mean it will reach the inbox. The daily cap on this queue is {state.settings.dailyLimit}. Gmail’s own limits still apply.{plan.heldByLimit ? ` ${plan.heldByLimit} approved emails stay back for a later day.` : ""}</p>
+      <p className="lede">Gmail accepting a message does not mean it will reach the inbox. Gmail’s own limits still apply.{plan.heldByLimit ? ` ${plan.heldByLimit} approved emails stay back for a later day.` : ""}{plan.heldForLater ? ` ${plan.heldForLater} approved emails stay back for a later run.` : ""}</p>
       {state.campaign?.mode === "sample" && <p className="notice warn">Sample mode records a preview only. Nothing is delivered.</p>}
       {missingOptOut > 0 && <p className="notice warn">{missingOptOut} approved emails have no opt-out line.</p>}
       {unknown && (

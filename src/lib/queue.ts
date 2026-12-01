@@ -38,6 +38,12 @@ export function remainingToday(queue: QueueMeta, settings: Settings, now: number
   return Math.max(0, settings.dailyLimit - usedToday(queue, now));
 }
 
+/** Emails to take from the ready list. A send batch lowers this run without changing the daily cap. */
+export function runCap(settings: Settings, room: number): number {
+  const asked = Math.max(0, Math.round(settings.sendBatch || 0));
+  return asked > 0 ? Math.min(room, asked) : room;
+}
+
 export function nextDelayMs(settings: Settings, random: () => number = Math.random): number {
   const jitter = Math.round(Math.min(1, Math.max(0, random())) * settings.jitterSeconds * 1000);
   return settings.intervalSeconds * 1000 + jitter;
@@ -82,7 +88,10 @@ export type SendPlan = {
   suppressedExcluded: number;
   alreadySent: number;
   willSend: number;
+  /** Approved emails that fit under the daily cap before a smaller run size is applied. */
+  available: number;
   heldByLimit: number;
+  heldForLater: number;
   estimatedMs: number;
 };
 
@@ -98,8 +107,10 @@ export function planSend(snapshot: QueueSnapshot, now: number): SendPlan {
   const failedRetry = approved.filter((prospect) => prospect.send === "failed" && prospect.retryable && eligible(prospect, snapshot.settings, blocked));
   const pool = [...ready, ...failedRetry];
   const room = remainingToday(snapshot.queue, snapshot.settings, now);
-  const willSend = Math.min(pool.length, room);
+  const available = Math.min(pool.length, room);
+  const willSend = Math.min(pool.length, runCap(snapshot.settings, room));
   const heldByLimit = Math.max(0, pool.length - room);
+  const heldForLater = Math.max(0, available - willSend);
   const gap = snapshot.settings.intervalSeconds + snapshot.settings.jitterSeconds / 2;
   return {
     approved: approved.length,
@@ -109,7 +120,9 @@ export function planSend(snapshot: QueueSnapshot, now: number): SendPlan {
     suppressedExcluded,
     alreadySent,
     willSend,
+    available,
     heldByLimit,
+    heldForLater,
     estimatedMs: willSend <= 1 ? 0 : (willSend - 1) * gap * 1000,
   };
 }
@@ -155,7 +168,7 @@ export function reduceQueue(snapshot: QueueSnapshot, event: QueueEvent): QueueSn
     const ready = snapshot.campaign.prospects
       .filter((prospect) => eligible(prospect, snapshot.settings, blocked) && (prospect.send === "idle" || prospect.send === "queued"))
       .sort((a, b) => a.rowIndex - b.rowIndex);
-    const chosen = new Set(ready.slice(0, room).map((prospect) => prospect.id));
+    const chosen = new Set(ready.slice(0, runCap(snapshot.settings, room)).map((prospect) => prospect.id));
     if (!chosen.size) {
       return {
         ...snapshot,
@@ -166,12 +179,14 @@ export function reduceQueue(snapshot: QueueSnapshot, event: QueueEvent): QueueSn
         }),
       };
     }
-    const held = ready.length - chosen.size;
+    const heldDaily = Math.max(0, ready.length - room);
+    const heldChoice = Math.max(0, Math.min(ready.length, room) - chosen.size);
     let queue = log(
       { ...snapshot.queue, running: true, paused: false, currentId: "", nextSendAt: event.now },
       { at: event.now, level: "info", message: `Queued ${chosen.size} email${chosen.size === 1 ? "" : "s"}.` },
     );
-    if (held > 0) queue = log(queue, { at: event.now, level: "warn", message: `${held} stayed back because of the daily limit.` });
+    if (heldDaily > 0) queue = log(queue, { at: event.now, level: "warn", message: `${heldDaily} stayed back because of the daily limit.` });
+    if (heldChoice > 0) queue = log(queue, { at: event.now, level: "info", message: `${heldChoice} stayed back for a later run.` });
     return {
       ...snapshot,
       queue,

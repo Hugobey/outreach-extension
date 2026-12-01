@@ -163,6 +163,22 @@ test("the daily limit holds extra approved mail", () => {
   assert.match(started.queue.log.at(-1)?.message ?? "", /daily limit/);
 });
 
+test("a smaller send count queues only that many and leaves the daily cap alone", () => {
+  const prospects = [1, 2, 3].map((row) => prospect({ id: `row-${row}`, rowIndex: row, to: `p${row}@northstar.example` }));
+  const state = snapshot(prospects, { settings: { ...DEFAULT_SETTINGS, dailyLimit: 20, sendBatch: 1 } });
+  const plan = planSend(state, NOW);
+  assert.equal(plan.available, 3);
+  assert.equal(plan.willSend, 1);
+  assert.equal(plan.heldForLater, 2);
+  assert.equal(plan.heldByLimit, 0);
+  const started = reduceQueue(state, { type: "start", now: NOW });
+  assert.equal(started.campaign?.prospects.filter((item) => item.send === "queued").length, 1);
+  assert.match(started.queue.log.map((entry) => entry.message).join("\n"), /later run/);
+  const capped = snapshot(prospects, { settings: { ...DEFAULT_SETTINGS, dailyLimit: 2, sendBatch: 10 } });
+  assert.equal(planSend(capped, NOW).willSend, 2);
+  assert.equal(reduceQueue(capped, { type: "start", now: NOW }).campaign?.prospects.filter((item) => item.send === "queued").length, 2);
+});
+
 test("sheet urls, retry delays, and gmail errors are classified", () => {
   assert.deepEqual(parseSheetUrl("https://docs.google.com/spreadsheets/d/abc-123_XYZ/edit#gid=7"), {
     spreadsheetId: "abc-123_XYZ",

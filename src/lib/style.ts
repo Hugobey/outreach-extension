@@ -186,6 +186,7 @@ export const DEFAULT_SETTINGS = {
   intervalSeconds: 45,
   jitterSeconds: 15,
   dailyLimit: 20,
+  sendBatch: 0,
   validationMode: "valid_only" as const,
 };
 
