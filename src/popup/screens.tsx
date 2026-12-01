@@ -246,9 +246,10 @@ function sheetStatus(prospect: PreparedProspect): string {
   return (prospect.fields.status ?? "").trim() || "empty";
 }
 
-function messageStart(body: string): string {
-  const text = body.replace(/\s+/g, " ").trim();
-  return text.length > 90 ? `${text.slice(0, 90).trimEnd()}…` : text;
+function trimText(value: string, max: number): string {
+  const text = value.replace(/\s+/g, " ").trim();
+  if (text.length <= max) return text;
+  return `${text.slice(0, max - 1).trimEnd()}…`;
 }
 
 function PenIcon() {
@@ -264,7 +265,6 @@ export function ReviewScreen() {
   const prospects = state.campaign?.prospects ?? [];
   const [statusFilter, setStatusFilter] = useState("all");
   const [openId, setOpenId] = useState("");
-  const [panelMode, setPanelMode] = useState<"read" | "edit">("read");
   const [message, setMessage] = useState("");
   const statuses = useMemo(() => {
     const counts = new Map<string, number>();
@@ -284,19 +284,18 @@ export function ReviewScreen() {
   }, [openRow?.id, openRow?.subject, openRow?.body]);
 
   const saveEdits = () => {
-    if (prospect && panelMode === "edit") updateProspect(prospect.id, { subject, body });
+    if (openRow) updateProspect(openRow.id, { subject, body });
   };
-  const openPanel = (id: string, mode: "read" | "edit") => {
-    if (mode === "read" && openId === id && panelMode === "read") {
-      setOpenId("");
-      return;
-    }
+  const showLead = (id: string) => {
     setOpenId(id);
-    setPanelMode(mode);
+  };
+  const toggleLead = (id: string) => {
+    if (openId === id) setOpenId("");
+    else showLead(id);
   };
   const openContact = (index: number) => {
     const next = contactRows[index];
-    if (next) openPanel(next.id, "edit");
+    if (next) showLead(next.id);
   };
   const act = (review: "approved" | "pending") => {
     if (!prospect) return;
@@ -342,8 +341,14 @@ export function ReviewScreen() {
           const sendable = isToContact(item.fields.status) && item.send !== "sent";
           const willSend = sendable && item.review === "approved";
           const open = openRow?.id === item.id;
+          const name = displayName(item);
+          const email = item.to || "No email";
           return (
-            <article key={item.id} className={`review-row ${open ? "on" : ""} ${willSend ? "will-send" : sendable ? "hold" : "blocked"}`}>
+            <article
+              key={item.id}
+              className={`review-row ${open ? "on" : ""} ${willSend ? "will-send" : sendable ? "hold" : "blocked"}`}
+              onClick={() => showLead(item.id)}
+            >
               <div className="review-top">
                 <span className="who">
                   {sendable ? (
@@ -351,34 +356,30 @@ export function ReviewScreen() {
                       className="send-check"
                       type="checkbox"
                       checked={willSend}
-                      aria-label={`Include ${displayName(item)} in the send`}
+                      aria-label={`Include ${name} in the send`}
+                      onClick={(event) => event.stopPropagation()}
                       onChange={(event) => toggleSend(item, event.target.checked)}
                     />
                   ) : (
                     <span className="send-check spacer" aria-hidden="true" />
                   )}
-                  {sendable ? (
-                    <button type="button" className="text-button name-button" onClick={() => openPanel(item.id, "edit")}>{displayName(item)}</button>
-                  ) : (
-                    <strong>{displayName(item)}</strong>
-                  )}
-                  {" · "}{item.to || "No email"}
+                  <span className="who-name" title={name}>{trimText(name, 16)}</span>
                 </span>
-                <span className="review-tools">
-                  <span className={`pill ${willSend ? "good" : sendable ? "" : "warn"}`}>{willSend ? "Send" : sendable ? "Hold" : sheetStatus(item)}</span>
-                  <TextButton data-action="see-more" onClick={() => openPanel(item.id, "read")}>{open && panelMode === "read" ? "See less" : "See more"}</TextButton>
-                  <button
-                    type="button"
-                    className={`icon-pen ${open && panelMode === "edit" ? "on" : ""}`}
-                    aria-label={`Edit email to ${item.to || displayName(item)}`}
-                    disabled={!sendable}
-                    onClick={() => openPanel(item.id, "edit")}
-                  >
-                    <PenIcon />
-                  </button>
-                </span>
+                <span className={`pill ${willSend ? "good" : sendable ? "" : "warn"}`}>{willSend ? "Send" : sendable ? "Hold" : trimText(sheetStatus(item), 14)}</span>
               </div>
-              <p className="snippet">{messageStart(item.body)}</p>
+              <p className="who-email" title={email}>{trimText(email, 28)}</p>
+              <p className="snippet" title={item.body}>{trimText(item.body, 36)}</p>
+              <div className="review-tools">
+                <TextButton data-action="see-more" onClick={(event) => { event.stopPropagation(); toggleLead(item.id); }}>{open ? "See less" : "See more"}</TextButton>
+                <button
+                  type="button"
+                  className={`icon-pen ${open ? "on" : ""}`}
+                  aria-label={`Edit email to ${email}`}
+                  onClick={(event) => { event.stopPropagation(); showLead(item.id); }}
+                >
+                  <PenIcon />
+                </button>
+              </div>
             </article>
           );
         })}
@@ -387,7 +388,7 @@ export function ReviewScreen() {
       {openRow && (
         <aside className="detail-sheet" aria-label="Email details">
           <div className="review-head">
-            <strong>{displayName(openRow)}</strong>
+            <strong title={displayName(openRow)}>{trimText(displayName(openRow), 28)}</strong>
             <TextButton onClick={() => setOpenId("")}>Close</TextButton>
           </div>
           <div className="split">
@@ -405,15 +406,9 @@ export function ReviewScreen() {
               {!!openRow.warnings.length && <ul className="warning-list">{openRow.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
             </article>
             <article className="card stack">
-              {panelMode === "edit" && prospect ? (
-                <>
-                  <Field label="To"><input value={prospect.to} readOnly /></Field>
-                  <Field label="Subject"><input value={subject} onChange={(event) => setSubject(event.target.value)} onBlur={saveEdits} /></Field>
-                  <Field label="Message"><textarea value={body} onChange={(event) => setBody(event.target.value)} onBlur={saveEdits} /></Field>
-                </>
-              ) : (
-                <p className="review-more">{openRow.body}</p>
-              )}
+              <Field label="To"><input value={openRow.to} readOnly /></Field>
+              <Field label="Subject"><input value={subject} onChange={(event) => setSubject(event.target.value)} onBlur={saveEdits} /></Field>
+              <Field label="Message"><textarea value={body} onChange={(event) => setBody(event.target.value)} onBlur={saveEdits} /></Field>
             </article>
           </div>
         </aside>
