@@ -1,7 +1,7 @@
 import { htmlToText } from "./google.ts";
 import { appStoreTrackerLink, normalizeEmail } from "./mapping.ts";
 import { looksLikeHtml } from "./signature.ts";
-import { classifyContact, isPersonName, looksLikeCompany, parseContact, sameText, softenCaps } from "./names.ts";
+import { classifyContact, givenName, isPersonName, looksLikeCompany, parseContact, sameText, shortAppTitle, softenCaps, stripLegalSuffix } from "./names.ts";
 import type { Condition, Rule, TemplateVariant } from "./types.ts";
 
 export function normalizeFields(input: Record<string, string>): Record<string, string> {
@@ -16,6 +16,7 @@ export function normalizeFields(input: Record<string, string>): Record<string, s
   for (const key of ["first_name", "last_name", "full_name", "company_name", "app_name"] as const) {
     if (fields[key]) fields[key] = softenCaps(fields[key]);
   }
+  if (fields.company_name) fields.company_name = stripLegalSuffix(fields.company_name) || fields.company_name;
 
   if (fields.full_name) {
     const parsed = parseContact(fields.full_name);
@@ -44,11 +45,17 @@ export function normalizeFields(input: Record<string, string>): Record<string, s
   if (fields.first_name && !isPersonName(fields.first_name, fields.company_name, fields.app_name)) {
     fields.first_name = "";
   }
+  if (fields.first_name) fields.first_name = givenName(fields.first_name);
 
   fields.name_kind = classifyContact(fields);
+  if (fields.name_kind === "first_name" && fields.full_name) {
+    const parts = fields.full_name.split(/\s+/);
+    parts[0] = givenName(parts[0] ?? "");
+    fields.full_name = parts.join(" ");
+  }
   if (fields.name_kind === "company" && !fields.company_name) {
     const contact = fields.full_name || [fields.first_name, fields.last_name].filter(Boolean).join(" ");
-    if (contact) fields.company_name = contact;
+    if (contact) fields.company_name = stripLegalSuffix(contact) || contact;
   }
   return fields;
 }
@@ -222,7 +229,12 @@ export function personalizeMessage(
   const kind = context.name_kind || "none";
   const variant = variants?.find((item) => item.enabled && item.kind === kind);
   const sourceBody = withoutTrackerCopy(variant?.body || body);
-  const mailFields = { ...context, appstoretracker_url: "" };
+  const mailFields = {
+    ...context,
+    appstoretracker_url: "",
+    app_name: shortAppTitle(context.app_name ?? ""),
+    app_label: shortAppTitle(context.app_label ?? ""),
+  };
   const mailSubject = adaptRecipientTokens(variant?.subject || subject, context);
   const mailBody = variant ? sourceBody : ensureGreeting(adaptRecipientTokens(sourceBody, context));
   const rendered = renderTemplate(mailSubject, mailBody, mailFields);

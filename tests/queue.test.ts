@@ -189,6 +189,9 @@ test("a gmail draft prefers plain text and decodes the subject", () => {
   const html = btoa("<p>Hi Maya,</p><p>HTML only</p>").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
   assert.match(draftText({ mimeType: "multipart/alternative", parts: [{ mimeType: "text/plain", body: { data: plain } }, { mimeType: "text/html", body: { data: html } }] }), /^Hi Maya,/);
   assert.equal(htmlToText("<p>Hello<br>there</p>"), "Hello\nthere");
+  assert.equal(htmlToText('Hello ata-pm-slice="1 1 ["there'), "Hello there");
+  assert.equal(htmlToText('ata-pm-slice="1 1 ["Hi Maya,'), "Hi Maya,");
+  assert.equal(htmlToText('<p data-pm-slice="1 1 []">Hi Maya,</p>'), "Hi Maya,");
   assert.match(draftText({ mimeType: "text/html", body: { data: html } }), /HTML only/);
 });
 

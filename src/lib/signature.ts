@@ -1,4 +1,4 @@
-import { htmlToText } from "./google.ts";
+import { htmlToText, stripPasteJunk } from "./google.ts";
 
 /** Names Gmail uses for the signed-in user. They are not a sender name. */
 export function usableSenderName(value: string | undefined): string {
@@ -12,7 +12,7 @@ const DROP_VOID = /<(script|style|iframe|object|embed|link|meta|form)\b[^>]*\/?>
 
 /** Keep a Gmail signature's fonts, colors, and pictures. Drop scripts and unsafe links. */
 export function sanitizeMailHtml(input: string): string {
-  let html = (input ?? "").replace(/<!--[\s\S]*?-->/g, "");
+  let html = stripPasteJunk(input ?? "").replace(/<!--[\s\S]*?-->/g, "");
   html = html.replace(DROP_TAG, "").replace(DROP_VOID, "");
   html = html.replace(/\s+on\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
   html = html.replace(/\s(href|src)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/gi, (match, attr: string, _quoted: string, doubleQuoted?: string, singleQuoted?: string, bare?: string) => {
@@ -44,7 +44,8 @@ export function editorToStored(html: string): string {
 export function storedToEditor(value: string): string {
   if (!value) return "";
   if (looksLikeHtml(value)) return sanitizeMailHtml(value);
-  return value
+  const plain = stripPasteJunk(value);
+  return plain
     .split("\n")
     .map((line) => `<div>${line ? escapeHtml(line) : "<br>"}</div>`)
     .join("");

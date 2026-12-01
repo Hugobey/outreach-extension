@@ -466,6 +466,16 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 .mail-editor img,
 .signature-preview img { max-width: 100%; height: auto; }
 
+.signature-fold {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.signature-fold .signature-preview { flex: 1 0 100%; }
+
 .signature-preview {
   flex: none;
   max-height: 30%;

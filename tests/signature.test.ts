@@ -14,4 +14,7 @@ test("a Gmail signature keeps its font and picture", () => {
   const styled = editorToStored(`<div><span style="font-size:16px">Hi {{first_name}},</span></div>`);
   assert.match(styled, /font-size:16px/);
   assert.equal(editorToStored("<div>Hi Maya,</div>"), "Hi Maya,");
+  const pasted = sanitizeMailHtml('<p data-pm-slice="1 1 []">Hi Maya,</p>ata-pm-slice="1 1 ["');
+  assert.doesNotMatch(pasted, /pm-slice/i);
+  assert.match(pasted, /Hi Maya,/);
 });

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { clientIdProblem, extensionChrome, getAuthToken, oauthClientId, sendCommand, signOutGoogle } from "../lib/auth.ts";
-import { buildProspect, sheetDate, syncPreparedRows, writeLocalColumn } from "../lib/campaign.ts";
+import { buildProspect, SHEET_STATUS_SENT, sheetDate, syncPreparedRows, writeLocalColumn } from "../lib/campaign.ts";
 import {
   addSheetColumn,
   gmailAddress,
@@ -711,7 +711,7 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
               const sent = snapshot.campaign?.prospects.find((prospect) => prospect.id === sending.id);
               if (sent && sheet) {
                 const date = sheetDate();
-                sheet = writeLocalColumn(sheet, current.mappings, "status", sent.rowIndex, "sent");
+                sheet = writeLocalColumn(sheet, current.mappings, "status", sent.rowIndex, SHEET_STATUS_SENT);
                 sheet = writeLocalColumn(sheet, current.mappings, "last_contacted", sent.rowIndex, date);
               }
             }

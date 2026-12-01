@@ -1,4 +1,4 @@
-import { htmlToText } from "./google.ts";
+import { htmlToText, stripPasteJunk } from "./google.ts";
 import { looksLikeHtml } from "./signature.ts";
 
 export function base64UrlUtf8(value: string): string {
@@ -57,8 +57,9 @@ export function buildRawMessage(input: {
   signatureHtml?: string;
 }): string {
   const from = formatFrom(input.fromName ?? "", input.fromEmail ?? "");
-  const signature = (input.signatureHtml ?? "").trim();
-  const rich = looksLikeHtml(input.body) || signature.length > 0;
+  const body = stripPasteJunk(input.body);
+  const signature = stripPasteJunk(input.signatureHtml ?? "").trim();
+  const rich = looksLikeHtml(body) || signature.length > 0;
   const headers = [
     from,
     `To: ${input.to}`,
@@ -70,12 +71,12 @@ export function buildRawMessage(input: {
   ].filter(Boolean);
 
   if (!rich) {
-    return base64UrlUtf8([...headers, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: 8bit", "", input.body].join("\r\n"));
+    return base64UrlUtf8([...headers, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: 8bit", "", body].join("\r\n"));
   }
 
   const boundary = `mg_${input.messageId.replace(/[^a-z0-9]/gi, "").slice(0, 24) || "mail"}`;
-  const plainBody = looksLikeHtml(input.body) ? htmlToText(input.body) : input.body;
-  const htmlBody = looksLikeHtml(input.body) ? input.body : plainToHtml(input.body);
+  const plainBody = looksLikeHtml(body) ? htmlToText(body) : body;
+  const htmlBody = looksLikeHtml(body) ? body : plainToHtml(body);
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#222222">${htmlBody}${signature ? `<div>${signature}</div>` : ""}</div>`;
   const plain = signature ? `${plainBody}\n\n${htmlToText(signature)}`.trim() : plainBody;
   return base64UrlUtf8(

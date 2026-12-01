@@ -120,6 +120,9 @@ export function prospectStatusA1(input: {
   return prospectCellA1({ ...input, field: "status" });
 }
 
+/** Status cell written after Gmail accepts a send. Matches the CRM dropdown. */
+export const SHEET_STATUS_SENT = "Sent";
+
 export function sheetDate(now = new Date()): string {
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const day = String(now.getDate()).padStart(2, "0");

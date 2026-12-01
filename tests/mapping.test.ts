@@ -145,6 +145,7 @@ test("normalizes a display-name email and recognizes to-contact status", () => {
   assert.equal(isToContact("à contacter"), true);
   assert.equal(isToContact("a_contacter"), true);
   assert.equal(isToContact("sent"), false);
+  assert.equal(isToContact("Sent"), false);
   assert.equal(isToContact(""), false);
   const mappings = suggestMappings(["Email", "Status"], [["Maya <maya@northstar.example>", "to contact"]]);
   const fields = fieldsFromRow(["Email", "Status"], ["Maya <maya@northstar.example>", "to contact"], mappings);

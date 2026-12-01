@@ -1,10 +1,10 @@
 import type { NameKind } from "./types.ts";
 
 const COMPANY_WORD =
-  /^(inc|llc|ltd|gmbh|corp|corporation|company|studio|studios|labs|lab|games|game|digital|apps|app|team|group|holdings|co|ltda|sarl|sas|oy|ab)$/i;
+  /^(inc|llc|ltd|gmbh|corp|corporation|incorporated|company|limited|studio|studios|labs|lab|games|game|digital|apps|app|team|group|holdings|co|ltda|sarl|sas|oy|ab|plc|lp|llp)$/i;
 
 const LEGAL_SUFFIX =
-  /^(inc|llc|ltd|gmbh|corp|co|plc|lp|llp|ag|sa|sas|sarl|oy|ab|ltda|pc|pllc|nv|bv|srl|sl)$/i;
+  /^(inc|llc|ltd|gmbh|corp|corporation|incorporated|limited|co|plc|lp|llp|ag|sa|sas|sarl|oy|ab|ltda|pc|pllc|nv|bv|srl|sl)$/i;
 
 const SOFT_SHORT = /^(lab|app|game)$/i;
 
@@ -29,6 +29,37 @@ export function softenCaps(value: string): string {
     .trim();
 }
 
+function wordToken(word: string): string {
+  return word.replace(/[.’'.,]/g, "");
+}
+
+/** Drop a trailing legal form. "Sylvi Ltd" and "HQ LLC" become "Sylvi" and "HQ". "Northstar Lab" stays. */
+export function stripLegalSuffix(value: string): string {
+  const words = value.trim().split(/\s+/);
+  while (words.length > 1 && LEGAL_SUFFIX.test(wordToken(words[words.length - 1] ?? ""))) words.pop();
+  return words.join(" ");
+}
+
+/** "Sylvi: Language Penpals" becomes "Sylvi". The shorter side wins. A tie keeps the left side. */
+export function shortAppTitle(value: string): string {
+  const text = value.trim();
+  if (!text.includes(":")) return text;
+  const parts = text.split(":").map((part) => part.trim()).filter(Boolean);
+  if (!parts.length) return "";
+  let best = parts[0] ?? "";
+  for (const part of parts.slice(1)) {
+    if (part.length < best.length) best = part;
+  }
+  return best;
+}
+
+/** First word of a person, with one capital letter. "abderrahim lachgar" becomes "Abderrahim". */
+export function givenName(value: string): string {
+  const word = value.trim().split(/\s+/)[0] ?? "";
+  if (!word) return "";
+  return word.charAt(0).toLocaleUpperCase() + word.slice(1);
+}
+
 export function sameText(a?: string, b?: string): boolean {
   const left = (a ?? "").trim().toLowerCase().replace(/\s+/g, " ");
   const right = (b ?? "").trim().toLowerCase().replace(/\s+/g, " ");
@@ -40,7 +71,7 @@ export function looksLikeCompany(value: string): boolean {
   if (!text || text.includes("@")) return false;
   if (/\d/.test(text)) return true;
   const words = text.split(/\s+/);
-  if (words.some((word) => COMPANY_WORD.test(word.replace(/[.,]/g, "")))) return true;
+  if (words.some((word) => COMPANY_WORD.test(wordToken(word)))) return true;
   return false;
 }
 

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { clientIdProblem, extensionChrome, oauthClientId } from "../lib/auth.ts";
 import { withLink } from "../lib/campaign.ts";
-import { parseSheetUrl } from "../lib/google.ts";
+import { htmlToText, parseSheetUrl } from "../lib/google.ts";
 import { appStoreTrackerLink, emailGate, isToContact } from "../lib/mapping.ts";
+import { shortAppTitle } from "../lib/names.ts";
 import { hasOptOut, planSend, summarize } from "../lib/queue.ts";
 import { sanitizeMailHtml } from "../lib/signature.ts";
 import { STEPS } from "../lib/style.ts";
@@ -168,6 +169,7 @@ export function TemplateScreen() {
   const subjectRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<MailEditorHandle>(null);
   const signatureRef = useRef<MailEditorHandle>(null);
+  const [showSignature, setShowSignature] = useState(false);
   useEffect(() => setDraft(template), [template]);
   const mapped = new Set(state.mappings.map((item) => item.field));
   const variables = ["greeting", "first_name", "company_name", "app_name", "app_label", "sender_name"];
@@ -225,17 +227,24 @@ export function TemplateScreen() {
         ))}
       </div>
       <div className="card stack">
-        <p className="label">Signature</p>
-        <p className="lede">Import keeps the Gmail signature’s font and picture. You can also paste it here or add a picture.</p>
-        <Quiet data-action="import-signature" disabled={!installed || Boolean(busy)} onClick={() => void importGmailSignature()}>{busy || "Import Gmail signature"}</Quiet>
-        <MailEditor
-          ref={signatureRef}
-          mode="signature"
-          label="Signature"
-          value={state.settings.signatureHtml}
-          onInput={(signatureHtml) => updateSettings({ signatureHtml })}
-          onCommit={(signatureHtml) => updateSettings({ signatureHtml })}
-        />
+        <div className="signature-fold">
+          <p className="label">Signature</p>
+          <TextButton data-action="toggle-signature" onClick={() => setShowSignature((open) => !open)}>{showSignature ? "Hide signature" : "Show signature"}</TextButton>
+        </div>
+        {showSignature && (
+          <>
+            <p className="lede">Import keeps the Gmail signature’s font and picture. You can also paste it here or add a picture.</p>
+            <Quiet data-action="import-signature" disabled={!installed || Boolean(busy)} onClick={() => void importGmailSignature()}>{busy || "Import Gmail signature"}</Quiet>
+            <MailEditor
+              ref={signatureRef}
+              mode="signature"
+              label="Signature"
+              value={state.settings.signatureHtml}
+              onInput={(signatureHtml) => updateSettings({ signatureHtml })}
+              onCommit={(signatureHtml) => updateSettings({ signatureHtml })}
+            />
+          </>
+        )}
       </div>
       <Primary data-action="prepare" disabled={Boolean(busy)} onClick={() => void prepare()}>{busy || "Prepare emails"}</Primary>
       <p className="lede">Preparing again replaces review edits. A domain check sends only the domain to Google Public DNS.</p>
@@ -291,11 +300,11 @@ function ValidityIcon({ status }: { status: string }) {
 }
 
 function displayName(prospect: PreparedProspect): string {
-  return prospect.fields.full_name || [prospect.fields.first_name, prospect.fields.last_name].filter(Boolean).join(" ") || prospect.fields.company_name || prospect.fields.app_name || "Unnamed prospect";
+  return prospect.fields.full_name || [prospect.fields.first_name, prospect.fields.last_name].filter(Boolean).join(" ") || prospect.fields.company_name || shortAppTitle(prospect.fields.app_name ?? "") || "Unnamed prospect";
 }
 
 function sheetStatus(prospect: PreparedProspect): string {
-  if (prospect.send === "sent") return "sent";
+  if (prospect.send === "sent") return "Sent";
   return (prospect.fields.status ?? "").trim() || "empty";
 }
 
@@ -320,6 +329,7 @@ export function ReviewScreen() {
   const [openId, setOpenId] = useState("");
   const [message, setMessage] = useState("");
   const [mailTall, setMailTall] = useState(true);
+  const [showSignature, setShowSignature] = useState(false);
   const statuses = useMemo(() => {
     const counts = new Map<string, number>();
     for (const item of prospects) counts.set(sheetStatus(item), (counts.get(sheetStatus(item)) ?? 0) + 1);
@@ -338,6 +348,9 @@ export function ReviewScreen() {
     setSubject(openRow?.subject ?? "");
     setBody(openRow?.body ?? "");
   }, [openRow?.id, openRow?.subject, openRow?.body]);
+  useEffect(() => {
+    setShowSignature(false);
+  }, [openRow?.id]);
 
   const saveEdits = () => {
     if (openRow) updateProspect(openRow.id, { subject, body });
@@ -370,7 +383,7 @@ export function ReviewScreen() {
       ].filter((entry): entry is [string, string] => Boolean(entry[1]))
     : [];
   const detailFacts = openRow
-    ? [nameKindLabel(openRow.fields.name_kind), openRow.fields.app_label || openRow.fields.app_name || openRow.fields.company_name, openRow.fields.industry, mrrLabel(openRow.fields.estimated_mrr)].filter(Boolean).join(" · ")
+    ? [nameKindLabel(openRow.fields.name_kind), shortAppTitle(openRow.fields.app_label || openRow.fields.app_name || "") || openRow.fields.company_name, openRow.fields.industry, mrrLabel(openRow.fields.estimated_mrr)].filter(Boolean).join(" · ")
     : "";
   const willSendCount = prospects.filter((item) => item.review === "approved" && isToContact(item.fields.status) && item.send !== "sent").length;
 
@@ -429,7 +442,7 @@ export function ReviewScreen() {
                   </div>
                   <p className="who-email" title={email}>{email}</p>
                   {mrr && <p className="who-mrr" title={mrr}>{mrr}</p>}
-                  <p className="snippet" title={item.body}>{item.body.replace(/\s+/g, " ").trim()}</p>
+                  <p className="snippet" title={htmlToText(item.body)}>{htmlToText(item.body).replace(/\s+/g, " ").trim()}</p>
                 </div>
               </div>
               <div className="review-tools">
@@ -486,7 +499,10 @@ export function ReviewScreen() {
                   }}
                 />
                 {state.settings.signatureHtml && (
-                  <div className="signature-preview" dangerouslySetInnerHTML={{ __html: sanitizeMailHtml(state.settings.signatureHtml) }} />
+                  <div className="signature-fold">
+                    <TextButton data-action="toggle-signature" onClick={() => setShowSignature((open) => !open)}>{showSignature ? "Hide signature" : "Show signature"}</TextButton>
+                    {showSignature && <div className="signature-preview" dangerouslySetInnerHTML={{ __html: sanitizeMailHtml(state.settings.signatureHtml) }} />}
+                  </div>
                 )}
               </div>
             </article>
@@ -500,9 +516,23 @@ export function ReviewScreen() {
           <Quiet data-action="next" disabled={contactRows.length === 0 || contactIndex >= contactRows.length - 1} onClick={() => openContact(contactIndex < 0 ? 0 : contactIndex + 1)}>Next</Quiet>
         </div>
         {message && <p className="notice warn" role="status">{message}</p>}
-        <Primary data-action="to-send" disabled={willSendCount === 0} onClick={() => go("send")}>
-          {willSendCount === 1 ? "Add 1 lead to the queue" : `Add ${willSendCount} leads to the queue`}
-        </Primary>
+        {openRow ? (
+          <Primary
+            data-action="select-lead"
+            disabled={!isToContact(openRow.fields.status) || openRow.send === "sent"}
+            onClick={() => {
+              const result = setReview(openRow.id, "approved", { subject, body });
+              setMessage(result);
+              if (!result) setOpenId("");
+            }}
+          >
+            Select lead
+          </Primary>
+        ) : (
+          <Primary data-action="to-send" disabled={willSendCount === 0} onClick={() => go("send")}>
+            {willSendCount === 1 ? "Add 1 lead to the queue" : `Add ${willSendCount} leads to the queue`}
+          </Primary>
+        )}
       </div>
     </section>
   );

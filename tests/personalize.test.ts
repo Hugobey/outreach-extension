@@ -165,8 +165,8 @@ test("softens a shouted name and keeps a short company suffix", () => {
   assert.equal(company.context.company_name, "Muzza");
   assert.match(company.body, /^Hi Muzza team,/);
   const legal = personalizeMessage(subject, "Hello {{company_name}}.", { full_name: "HQ LLC", company_name: "HQ LLC" }, LOCKED_RULES);
-  assert.equal(legal.context.company_name, "HQ LLC");
-  assert.match(legal.body, /^Hi HQ LLC team,/);
+  assert.equal(legal.context.company_name, "HQ");
+  assert.match(legal.body, /^Hi HQ team,/);
 });
 
 test("one template greets a first name, a last name, a company, and no name", () => {
@@ -241,6 +241,51 @@ test("a contact that is a person uses the first name, and a company contact uses
   assert.equal(plainCompany.context.first_name ?? "", "");
   assert.equal(plainCompany.subject, "Note for Bright Pixel Arcade Works");
   assert.match(plainCompany.body, /^Hi Bright Pixel Arcade Works team,\n\nI wrote to Bright Pixel Arcade Works\./);
+});
+
+test("a person contact shows the first word with a capital letter", () => {
+  const ali = personalizeMessage("Hello", "Hi {{first_name}},", { full_name: "Ali Umer" }, LOCKED_RULES);
+  assert.equal(ali.context.name_kind, "first_name");
+  assert.equal(ali.context.first_name, "Ali");
+  assert.equal(ali.context.company_name ?? "", "");
+  assert.match(ali.body, /Hi Ali,/);
+  const named = personalizeMessage("Hello", "Hi {{first_name}},", { full_name: "abderrahim lachgar" }, LOCKED_RULES);
+  assert.equal(named.context.name_kind, "first_name");
+  assert.equal(named.context.first_name, "Abderrahim");
+  assert.equal(named.context.full_name, "Abderrahim lachgar");
+  assert.equal(named.context.company_name ?? "", "");
+  assert.match(named.body, /Hi Abderrahim,/);
+});
+
+test("a legal suffix marks a company and stays out of the name", () => {
+  const ltd = personalizeMessage("Hello", "Hello {{company_name}}.", { full_name: "Sylvi Ltd" }, LOCKED_RULES);
+  assert.equal(ltd.context.name_kind, "company");
+  assert.equal(ltd.context.company_name, "Sylvi");
+  assert.equal(ltd.context.first_name ?? "", "");
+  assert.match(ltd.body, /^Hi Sylvi team,/);
+  const limited = personalizeMessage("Hello", "{{company_name}}", { full_name: "Northwind Limited" }, LOCKED_RULES);
+  assert.equal(limited.context.company_name, "Northwind");
+  const dotted = personalizeMessage("Hello", "{{company_name}}", { full_name: "Acme L.L.C." }, LOCKED_RULES);
+  assert.equal(dotted.context.name_kind, "company");
+  assert.equal(dotted.context.company_name, "Acme");
+  const lab = personalizeMessage("Hello", "{{company_name}}", { full_name: "Northstar Lab" }, LOCKED_RULES);
+  assert.equal(lab.context.company_name, "Northstar Lab");
+});
+
+test("an app title with a colon uses the shorter side in the email and keeps the full name for the tracker", () => {
+  const message = personalizeMessage("Hello", "I saw {{app_name}} ({{app_label}}).", {
+    app_name: "Sylvi: Language Penpals",
+    app_store_url: "https://apps.apple.com/us/app/id6478706305",
+  }, LOCKED_RULES);
+  assert.equal(message.context.app_name, "Sylvi: Language Penpals");
+  assert.equal(message.context.appstoretracker_url, "https://www.appstoretracker.com/app/sylvi-language-penpals-6478706305");
+  assert.match(message.body, /I saw Sylvi \(Sylvi\)/);
+  const tied = personalizeMessage("Hello", "{{app_name}}", { app_name: "Chat:Mate" }, LOCKED_RULES);
+  assert.equal(tied.context.app_name, "Chat:Mate");
+  assert.match(tied.body, /^Hi,\n\nChat$/);
+  const right = personalizeMessage("Hello", "{{app_label}}", { app_name: "Language Penpals: Sylvi" }, LOCKED_RULES);
+  assert.match(right.body, /Sylvi/);
+  assert.doesNotMatch(right.body, /:/);
 });
 
 test("a styled message still receives the greeting", () => {

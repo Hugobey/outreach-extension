@@ -194,8 +194,15 @@ export function decodeRfc2047(value: string): string {
   });
 }
 
+/** Drop ProseMirror paste markers so a message does not show data-pm-slice="1 1 [". */
+export function stripPasteJunk(value: string): string {
+  return value
+    .replace(/\s+data-pm-[\w-]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]*)/gi, "")
+    .replace(/d?ata-pm-slice\s*=\s*"(?:\d+\s+\d+\s*(?:\[(?:\]|"[^"]{0,200}"\])?)?)?"?/gi, "");
+}
+
 export function htmlToText(html: string): string {
-  return html
+  return stripPasteJunk(html)
     .replace(/<style[\s\S]*?<\/style>/gi, "")
     .replace(/<script[\s\S]*?<\/script>/gi, "")
     .replace(/<br\s*\/?>/gi, "\n")

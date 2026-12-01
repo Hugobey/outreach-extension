@@ -1,5 +1,5 @@
 import { extensionChrome, getAuthToken, removeCachedToken, type QueueCommand } from "../lib/auth.ts";
-import { sheetDate } from "../lib/campaign.ts";
+import { SHEET_STATUS_SENT, sheetDate } from "../lib/campaign.ts";
 import { buildRawMessage } from "../lib/mime.ts";
 import { classifyGmailFailure, findSentMessage, GoogleApiError, sendRaw, writeSheetCells } from "../lib/google.ts";
 import { reduceQueue, summarize, type QueueEvent } from "../lib/queue.ts";
@@ -54,7 +54,7 @@ async function mirrorStatus(state: PersistedState, id: string): Promise<void> {
   const prospect = campaign.prospects.find((item) => item.id === id);
   if (!prospect || prospect.send !== "sent") return;
   const cells = [
-    prospect.statusA1 ? { range: prospect.statusA1, value: "sent" } : null,
+    prospect.statusA1 ? { range: prospect.statusA1, value: SHEET_STATUS_SENT } : null,
     prospect.lastContactedA1 ? { range: prospect.lastContactedA1, value: sheetDate() } : null,
   ].filter((cell): cell is { range: string; value: string } => Boolean(cell));
   if (!cells.length) return;
