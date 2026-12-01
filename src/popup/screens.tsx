@@ -3,7 +3,7 @@ import { clientIdProblem, extensionChrome, oauthClientId } from "../lib/auth.ts"
 import { withLink } from "../lib/campaign.ts";
 import { parseSheetUrl } from "../lib/google.ts";
 import { emailGate, isToContact } from "../lib/mapping.ts";
-import { hasOptOut, planSend, summarize } from "../lib/queue.ts";
+import { canApprove, hasOptOut, planSend, summarize } from "../lib/queue.ts";
 import { STEPS } from "../lib/style.ts";
 import { FIELD_LABELS, type Mapping, type MappingField, type PreparedProspect } from "../lib/types.ts";
 import { useOutreach } from "./store.tsx";
@@ -265,11 +265,28 @@ export function GenerateScreen() {
 }
 
 function nameKindLabel(kind: string | undefined): string {
-  if (kind === "first_name") return "Contact read as first name";
-  if (kind === "last_name") return "Contact read as last name";
-  if (kind === "company") return "Contact read as a company";
-  if (kind === "none") return "No personal name on this row";
+  if (kind === "first_name") return "First name";
+  if (kind === "last_name") return "Last name";
+  if (kind === "company") return "Company";
   return "";
+}
+
+function ValidityIcon({ status }: { status: string }) {
+  const kind = status === "valid" ? "good" : status === "unverified" ? "warn" : "bad";
+  const label = status === "valid" ? "Valid address" : status === "unverified" ? "Unverified address" : "Invalid address";
+  return (
+    <span className={`validity ${kind}`} title={label} role="img" aria-label={label}>
+      {status === "valid" ? (
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path fill="currentColor" d="M6.1 10.9 3.2 8l1.1-1.1 1.8 1.8 4.6-4.6L11.8 5.2 6.1 10.9z" />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path fill="currentColor" d="M7.2 3.2h1.6L8.5 9H7.5L7.2 3.2zM8 12.2a1 1 0 1 1 0-2 1 1 0 0 1 0 2z" />
+        </svg>
+      )}
+    </span>
+  );
 }
 
 function displayName(prospect: PreparedProspect): string {
@@ -323,7 +340,10 @@ export function ReviewScreen() {
     if (openRow) updateProspect(openRow.id, { subject, body });
   };
   const showLead = (id: string) => {
+    const row = prospects.find((item) => item.id === id);
     setOpenId(id);
+    setSubject(row?.subject ?? "");
+    setBody(row?.body ?? "");
   };
   const toggleLead = (id: string) => {
     if (openId === id) setOpenId("");
@@ -333,11 +353,28 @@ export function ReviewScreen() {
     const next = contactRows[index];
     if (next) showLead(next.id);
   };
+  const blocked = useMemo(
+    () => new Set(state.suppression.map((entry) => entry.email.trim().toLowerCase()).filter(Boolean)),
+    [state.suppression],
+  );
+  const pendingRows = contactRows.filter((item) => item.review !== "approved" && canApprove(item, state.settings, blocked).ok);
+  const approveTarget = openRow ? prospect : pendingRows[0];
+  const keepCaret = (event: { preventDefault: () => void }) => event.preventDefault();
   const act = (review: "approved" | "pending") => {
-    if (!prospect) return;
-    const reason = setReview(prospect.id, review, { subject, body });
+    const target = openRow ? prospect : pendingRows[0];
+    if (!target) return;
+    const edits = openRow && target.id === openRow.id ? { subject, body } : undefined;
+    const reason = setReview(target.id, review, edits);
     setMessage(reason);
-    if (!reason && review === "approved") openContact(contactIndex + 1);
+    if (reason || review !== "approved") return;
+    if (!openRow) {
+      requestAnimationFrame(() => {
+        document.querySelector(`[data-lead="${CSS.escape(target.id)}"]`)?.scrollIntoView({ block: "nearest" });
+      });
+      return;
+    }
+    const next = contactRows[contactRows.findIndex((item) => item.id === target.id) + 1];
+    if (next) showLead(next.id);
   };
   const toggleSend = (item: PreparedProspect, include: boolean) => {
     const edits = item.id === prospect?.id ? { subject, body } : undefined;
@@ -352,6 +389,9 @@ export function ReviewScreen() {
         ["Google Play", withLink(openRow.fields.play_store_url ?? "")],
       ].filter((entry): entry is [string, string] => Boolean(entry[1]))
     : [];
+  const detailFacts = openRow
+    ? [nameKindLabel(openRow.fields.name_kind), openRow.fields.app_label || openRow.fields.app_name || openRow.fields.company_name, openRow.fields.industry, mrrLabel(openRow.fields.estimated_mrr)].filter(Boolean).join(" · ")
+    : "";
   const willSendCount = prospects.filter((item) => item.review === "approved" && isToContact(item.fields.status) && item.send !== "sent").length;
 
   return (
@@ -385,6 +425,7 @@ export function ReviewScreen() {
           return (
             <article
               key={item.id}
+              data-lead={item.id}
               className={`review-row ${open ? "on" : ""} ${willSend ? "will-send" : sendable ? "hold" : "blocked"}`}
               onClick={() => showLead(item.id)}
             >
@@ -435,16 +476,17 @@ export function ReviewScreen() {
           </div>
           <div className="split">
             <article className="card stack detail-facts">
-              {nameKindLabel(openRow.fields.name_kind) && <p className="meta">{nameKindLabel(openRow.fields.name_kind)}</p>}
-              <p className="meta">{openRow.to || "No email address"} · {sheetStatus(openRow)}</p>
-              <p className="meta">{[openRow.fields.app_label || openRow.fields.app_name || openRow.fields.company_name, openRow.fields.industry, mrrLabel(openRow.fields.estimated_mrr)].filter(Boolean).join(" · ")}</p>
-              <div className="links">
-                {links.map(([label, href]) => <a key={label} href={href} target="_blank" rel="noreferrer">{label}</a>)}
+              <div className="detail-id">
+                <ValidityIcon status={openRow.validation.status} />
+                <p className="meta" title={openRow.to || "No email address"}>{openRow.to || "No email address"} · {sheetStatus(openRow)}</p>
               </div>
-              <span className={`pill ${tone(openRow.validation.status === "valid" ? "Valid" : openRow.validation.status === "unverified" ? "Unverified" : "Invalid")}`}>
-                {openRow.validation.status}
-              </span>
-              <p className="samples">{openRow.validation.reason}</p>
+              {detailFacts && <p className="meta">{detailFacts}</p>}
+              {!!links.length && (
+                <div className="links">
+                  {links.map(([label, href]) => <a key={label} href={href} target="_blank" rel="noreferrer">{label}</a>)}
+                </div>
+              )}
+              {openRow.validation.status !== "valid" && openRow.validation.reason && <p className="samples">{openRow.validation.reason}</p>}
               {!!openRow.warnings.length && <ul className="warning-list">{openRow.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
             </article>
             <article className="card stack email-card">
@@ -465,8 +507,8 @@ export function ReviewScreen() {
         </div>
         {message && <p className="notice warn" role="status">{message}</p>}
         <div className="actions">
-          <Primary data-action="approve" disabled={!prospect} onClick={() => act("approved")}>Approve</Primary>
-          <Quiet data-action="decline" disabled={!prospect} onClick={() => act("pending")}>Don't approve</Quiet>
+          <Primary data-action="approve" disabled={!approveTarget} onMouseDown={keepCaret} onClick={() => act("approved")}>Approve</Primary>
+          <Quiet data-action="decline" disabled={!prospect} onMouseDown={keepCaret} onClick={() => act("pending")}>Don't approve</Quiet>
         </div>
         <Primary data-action="to-send" onClick={() => go("send")}>Review the send</Primary>
       </div>
