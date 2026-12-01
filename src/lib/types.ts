@@ -114,8 +114,6 @@ export type Settings = {
   intervalSeconds: number;
   jitterSeconds: number;
   dailyLimit: number;
-  /** How many emails this run should send. 0 sends every approved email that still fits under the daily cap. */
-  sendBatch: number;
   validationMode: "valid_only" | "include_unverified";
 };
 

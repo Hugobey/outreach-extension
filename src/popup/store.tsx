@@ -78,7 +78,6 @@ function cleanSettings(settings: Settings): Settings {
     intervalSeconds: number(settings.intervalSeconds, 30, 3600),
     jitterSeconds: number(settings.jitterSeconds, 0, 120),
     dailyLimit: number(settings.dailyLimit, 1, 200),
-    sendBatch: Math.min(200, Math.max(0, Math.round(Number(settings.sendBatch) || 0))),
     validationMode: settings.validationMode === "include_unverified" ? "include_unverified" : "valid_only",
   };
 }
