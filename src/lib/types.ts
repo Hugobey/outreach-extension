@@ -104,6 +104,9 @@ export type QueueMeta = {
   nextSendAt: number;
   sentToday: number;
   sentTodayOn: string;
+  batchTotal: number;
+  batchSent: number;
+  batchFailed: number;
   log: LogEntry[];
 };
 

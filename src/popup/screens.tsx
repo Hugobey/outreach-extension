@@ -4,7 +4,7 @@ import { withLink } from "../lib/campaign.ts";
 import { htmlToText, parseSheetUrl } from "../lib/google.ts";
 import { appStoreTrackerLink, emailGate, isToContact } from "../lib/mapping.ts";
 import { shortAppTitle } from "../lib/names.ts";
-import { hasOptOut, planSend, summarize } from "../lib/queue.ts";
+import { batchProgress, hasOptOut, planSend, summarize } from "../lib/queue.ts";
 import { sanitizeMailHtml } from "../lib/signature.ts";
 import { STEPS } from "../lib/style.ts";
 import { FIELD_LABELS, type Mapping, type MappingField, type PreparedProspect } from "../lib/types.ts";
@@ -538,22 +538,69 @@ export function ReviewScreen() {
   );
 }
 
+function waitLeft(nextSendAt: number, now: number): string {
+  const seconds = Math.max(0, Math.ceil((nextSendAt - now) / 1000));
+  if (seconds <= 0) return "";
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return minutes > 0 ? `${minutes}m ${String(rest).padStart(2, "0")}s` : `${rest}s`;
+}
+
 export function SendScreen() {
   const { state, startQueue, queueCommand, resolveUnknown, busy, go, updateSettings } = useOutreach();
   const [confirmed, setConfirmed] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
   const plan = useMemo(() => planSend({ campaign: state.campaign, queue: state.queue, settings: state.settings, suppression: state.suppression }, Date.now()), [state]);
-  const missingOptOut = (state.campaign?.prospects ?? []).filter((prospect) => prospect.review === "approved" && !hasOptOut(prospect.body)).length;
-  const unknown = state.campaign?.prospects.find((prospect) => prospect.send === "unknown");
+  const prospects = state.campaign?.prospects ?? [];
+  const progress = batchProgress(state.queue);
+  const inQueue = prospects.filter((item) => item.send === "queued" || item.send === "sending").length;
+  const sent = prospects.filter((item) => item.send === "sent").length;
+  const failed = prospects.filter((item) => item.send === "failed").length;
+  const sending = prospects.find((item) => item.send === "sending");
+  const working = state.queue.running && !state.queue.paused;
+  const showWork = progress.total > 0 && (state.queue.running || state.queue.paused || progress.sent + progress.failed > 0);
+  const finished = progress.total > 0 && progress.sent + progress.failed >= progress.total && !state.queue.running;
+  const phase = state.queue.paused ? "Paused" : working ? (sending ? "Sending now" : "Working through the queue") : finished ? "Queue finished" : "Sending stopped";
+  const bar = progress.percent === 0 && working ? 12 : progress.percent;
+  const wait = working && !sending ? waitLeft(state.queue.nextSendAt, now) : "";
+  const missingOptOut = prospects.filter((prospect) => prospect.review === "approved" && !hasOptOut(prospect.body)).length;
+  const unknown = prospects.find((prospect) => prospect.send === "unknown");
+  useEffect(() => {
+    if (!working) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [working]);
   return (
     <section className="stack">
       <h1>Send approved mail</h1>
-      <div className="stats">
-        <div className="stat"><b>{plan.willSend}</b><span>Will send now</span></div>
-        <div className="stat"><b>{plan.valid}</b><span>Valid addresses</span></div>
-        <div className="stat"><b>{plan.unverified}</b><span>Unverified</span></div>
-        <div className="stat"><b>{plan.invalidExcluded}</b><span>Invalid excluded</span></div>
-        <div className="stat"><b>{plan.suppressedExcluded}</b><span>Suppressed</span></div>
-        <div className="stat"><b>{formatDuration(plan.estimatedMs)}</b><span>Estimated duration</span></div>
+      {showWork && (
+        <div className="send-work" aria-live="polite">
+          <div className="send-work-head">
+            <strong>{phase}</strong>
+            <b>{progress.percent}%</b>
+          </div>
+          <div
+            className={`progress${working ? " working" : ""}`}
+            role="progressbar"
+            aria-valuenow={progress.percent}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label={`${progress.sent} of ${progress.total} sent`}
+          >
+            <span style={{ width: `${bar}%` }} />
+          </div>
+          <p className="send-work-count">{progress.sent} of {progress.total} sent{progress.failed ? ` · ${progress.failed} failed` : ""}</p>
+          {sending && <p className="meta">Sending to {sending.fields.full_name || sending.fields.company_name || sending.to} · {sending.to}</p>}
+          {wait && <p className="meta">Next message in {wait}. Messages stay spaced out so this account does not burst.</p>}
+          {state.queue.paused && <p className="meta">Resume to send the next message in the queue.</p>}
+          {finished && <p className="meta">This run is complete. Sent mail is the count Gmail accepted.</p>}
+        </div>
+      )}
+      <div className="stats" aria-label="Queue">
+        <div className="stat"><b>{plan.willSend}</b><span>This run</span><small>Selected, still inside today’s cap</small></div>
+        <div className="stat"><b>{inQueue}</b><span>In queue</span><small>Lined up, not sent yet</small></div>
+        <div className="stat"><b>{sent}</b><span>Sent</span><small>Gmail accepted</small></div>
+        <div className="stat"><b>{failed}</b><span>Failed</span><small>Gmail did not accept</small></div>
       </div>
       <Field label="Daily cap">
         <input
@@ -565,9 +612,8 @@ export function SendScreen() {
           onChange={(event) => updateSettings({ dailyLimit: Number(event.target.value) })}
         />
       </Field>
-      <p className="lede">{plan.willSend} selected {plan.willSend === 1 ? "email goes" : "emails go"} out under this daily cap. The cap is the same one as in Settings, from 1 to 200. The queue stops once today’s sends reach it.</p>
-      <p className="lede">Messages leave one at a time, with {state.settings.intervalSeconds}s between them plus up to {state.settings.jitterSeconds}s of variation. That pause prevents an accidental burst. It does not change inbox placement.</p>
-      <p className="lede">Gmail accepting a message does not mean it will reach the inbox. Gmail’s own limits still apply.{plan.heldByLimit ? ` ${plan.heldByLimit} approved emails stay back for a later day.` : ""}</p>
+      <p className="lede">{plan.willSend} selected {plan.willSend === 1 ? "email is" : "emails are"} in this run. {inQueue === 0 ? "The queue fills when you start." : `${inQueue} ${inQueue === 1 ? "is" : "are"} lined up now.`}{plan.heldByLimit ? ` ${plan.heldByLimit} selected ${plan.heldByLimit === 1 ? "email waits" : "emails wait"} for a later day.` : ""}</p>
+      <p className="lede">About {formatDuration(plan.estimatedMs)} for this run. Messages leave one at a time, {state.settings.intervalSeconds}s apart, plus up to {state.settings.jitterSeconds}s. Gmail accepting a message does not mean it reaches the inbox.</p>
       {state.campaign?.mode === "sample" && <p className="notice warn">Sample mode records a preview only. Nothing is delivered.</p>}
       {missingOptOut > 0 && <p className="notice warn">{missingOptOut} approved emails have no opt-out line.</p>}
       {unknown && (
@@ -606,14 +652,15 @@ export function ResultsScreen() {
     <section className="stack">
       <h1>{sample ? "Preview results" : "Campaign results"}</h1>
       {sample && <p className="lede">No sample message was delivered.</p>}
-      <div className="stats">
-        <div className="stat"><b>{counts.prepared}</b><span>Prepared</span></div>
-        <div className="stat"><b>{counts.sent}</b><span>{sample ? "Previewed" : "Sent"}</span></div>
-        <div className="stat"><b>{counts.failed}</b><span>Failed</span></div>
-        <div className="stat"><b>{counts.skipped}</b><span>Skipped</span></div>
-        <div className="stat"><b>{counts.invalid}</b><span>Invalid</span></div>
-        <div className="stat"><b>{counts.unverified}</b><span>Unverified</span></div>
+      <div className="stats" aria-label="Campaign">
+        <div className="stat"><b>{(state.campaign?.prospects ?? []).filter((item) => item.send === "queued" || item.send === "sending").length}</b><span>In queue</span><small>Not sent yet</small></div>
+        <div className="stat"><b>{counts.sent}</b><span>{sample ? "Previewed" : "Sent"}</span><small>{sample ? "Sample only" : "Gmail accepted"}</small></div>
+        <div className="stat"><b>{counts.failed}</b><span>Failed</span><small>Not accepted</small></div>
+        <div className="stat"><b>{counts.prepared}</b><span>Leads</span><small>In this campaign</small></div>
       </div>
+      {(counts.invalid > 0 || counts.unverified > 0 || counts.skipped > 0) && (
+        <p className="lede">{counts.invalid} invalid, {counts.unverified} unverified, {counts.skipped} skipped.</p>
+      )}
       {!!state.history.length && (
         <div className="card stack">
           <p className="label">Recent campaigns</p>

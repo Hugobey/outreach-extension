@@ -5,7 +5,7 @@ import type { PersistedState, QueueMeta, Template } from "./types.ts";
 export const STORAGE_KEY = "mg-outreach-v1";
 
 export function emptyQueue(): QueueMeta {
-  return { running: false, paused: false, currentId: "", nextSendAt: 0, sentToday: 0, sentTodayOn: "", log: [] };
+  return { running: false, paused: false, currentId: "", nextSendAt: 0, sentToday: 0, sentTodayOn: "", batchTotal: 0, batchSent: 0, batchFailed: 0, log: [] };
 }
 
 export function initialState(): PersistedState {
@@ -103,6 +103,7 @@ export async function loadState(): Promise<PersistedState> {
       ...initialState(),
       ...saved,
       settings: { ...DEFAULT_SETTINGS, ...saved.settings },
+      queue: { ...emptyQueue(), ...saved.queue },
       version: 1,
     });
   } catch {

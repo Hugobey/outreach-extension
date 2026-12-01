@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildRawMessage } from "../src/lib/mime.ts";
 import { classifyGmailFailure, columnLetter, decodeRfc2047, draftText, htmlToText, parseRetryAfter, parseSheetUrl, statusRange } from "../src/lib/google.ts";
-import { planSend, reduceQueue, type QueueEvent } from "../src/lib/queue.ts";
+import { batchProgress, planSend, reduceQueue, type QueueEvent } from "../src/lib/queue.ts";
 import { sampleLookup, validateEmail, type DnsAnswer } from "../src/lib/validate-email.ts";
 import { emptyQueue } from "../src/lib/storage.ts";
 import { DEFAULT_SETTINGS } from "../src/lib/style.ts";
@@ -161,6 +161,19 @@ test("the daily limit holds extra approved mail", () => {
   const started = reduceQueue(state, { type: "start", now: NOW });
   assert.equal(started.campaign?.prospects.filter((item) => item.send === "queued").length, 2);
   assert.match(started.queue.log.at(-1)?.message ?? "", /daily limit/);
+});
+
+test("the send screen can read how far this run has gone", () => {
+  const prospects = [1, 2].map((row) => prospect({ id: `row-${row}`, rowIndex: row, to: `p${row}@northstar.example` }));
+  let state = reduceQueue(snapshot(prospects), { type: "start", now: NOW });
+  assert.equal(state.queue.batchTotal, 2);
+  assert.equal(batchProgress(state.queue).percent, 0);
+  state = reduceQueue(state, { type: "tick", now: NOW });
+  const sending = state.campaign?.prospects.find((item) => item.send === "sending");
+  assert.ok(sending);
+  state = reduceQueue(state, { type: "sent", id: sending.id, gmailId: "m1", now: NOW + 1, random: () => 0 });
+  assert.equal(state.queue.batchSent, 1);
+  assert.equal(batchProgress(state.queue).percent, 50);
 });
 
 test("sheet urls, retry delays, and gmail errors are classified", () => {

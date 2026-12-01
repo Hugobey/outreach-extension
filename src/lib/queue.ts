@@ -38,6 +38,15 @@ export function remainingToday(queue: QueueMeta, settings: Settings, now: number
   return Math.max(0, settings.dailyLimit - usedToday(queue, now));
 }
 
+/** Progress for the run that is on screen. Sent and failed both move the bar. */
+export function batchProgress(queue: QueueMeta): { sent: number; failed: number; total: number; percent: number } {
+  const total = queue.batchTotal || 0;
+  const sent = queue.batchSent || 0;
+  const failed = queue.batchFailed || 0;
+  const done = Math.min(total, sent + failed);
+  return { sent, failed, total, percent: total === 0 ? 0 : Math.round((done / total) * 100) };
+}
+
 export function nextDelayMs(settings: Settings, random: () => number = Math.random): number {
   const jitter = Math.round(Math.min(1, Math.max(0, random())) * settings.jitterSeconds * 1000);
   return settings.intervalSeconds * 1000 + jitter;
@@ -168,7 +177,7 @@ export function reduceQueue(snapshot: QueueSnapshot, event: QueueEvent): QueueSn
     }
     const held = ready.length - chosen.size;
     let queue = log(
-      { ...snapshot.queue, running: true, paused: false, currentId: "", nextSendAt: event.now },
+      { ...snapshot.queue, running: true, paused: false, currentId: "", nextSendAt: event.now, batchTotal: chosen.size, batchSent: 0, batchFailed: 0 },
       { at: event.now, level: "info", message: `Queued ${chosen.size} email${chosen.size === 1 ? "" : "s"}.` },
     );
     if (held > 0) queue = log(queue, { at: event.now, level: "warn", message: `${held} stayed back because of the daily limit.` });
@@ -257,7 +266,11 @@ export function reduceQueue(snapshot: QueueSnapshot, event: QueueEvent): QueueSn
     const next = queuedProspects(snapshot)[0];
     if (!next) return finishIfIdle(snapshot, event.now);
     if (next.gmailMessageId) {
-      return withProspect({ ...snapshot, queue: { ...snapshot.queue, currentId: "" } }, next.id, { send: "sent" });
+      return withProspect(
+        { ...snapshot, queue: { ...snapshot.queue, currentId: "", batchSent: (snapshot.queue.batchSent || 0) + 1 } },
+        next.id,
+        { send: "sent" },
+      );
     }
     return withProspect({ ...snapshot, queue: { ...snapshot.queue, currentId: next.id } }, next.id, {
       send: "sending",
@@ -280,7 +293,7 @@ export function reduceQueue(snapshot: QueueSnapshot, event: QueueEvent): QueueSn
     next = {
       ...next,
       queue: log(
-        { ...next.queue, currentId: "", sentToday, sentTodayOn: dayKey(event.now), nextSendAt: event.now + delay },
+        { ...next.queue, currentId: "", sentToday, sentTodayOn: dayKey(event.now), nextSendAt: event.now + delay, batchSent: (next.queue.batchSent || 0) + 1 },
         {
           at: event.now,
           level: "info",
@@ -303,7 +316,7 @@ export function reduceQueue(snapshot: QueueSnapshot, event: QueueEvent): QueueSn
         {
           ...snapshot,
           queue: log(
-            { ...snapshot.queue, paused: true, currentId: "" },
+            { ...snapshot.queue, paused: true, currentId: "", batchFailed: (snapshot.queue.batchFailed || 0) + (permission ? 1 : 0) },
             {
               at: event.now,
               level: "error",
@@ -337,7 +350,7 @@ export function reduceQueue(snapshot: QueueSnapshot, event: QueueEvent): QueueSn
       {
         ...snapshot,
         queue: log(
-          { ...snapshot.queue, currentId: "", nextSendAt: event.now + nextDelayMs(snapshot.settings) },
+          { ...snapshot.queue, currentId: "", nextSendAt: event.now + nextDelayMs(snapshot.settings), batchFailed: (snapshot.queue.batchFailed || 0) + 1 },
           { at: event.now, level: "error", message: `Failed for ${prospect.to}. ${event.message}` },
         ),
       },
@@ -374,6 +387,7 @@ export function reduceQueue(snapshot: QueueSnapshot, event: QueueEvent): QueueSn
             currentId: "",
             sentToday: usedToday(snapshot.queue, event.now) + (count ? 1 : 0),
             sentTodayOn: dayKey(event.now),
+            batchSent: (snapshot.queue.batchSent || 0) + (count ? 1 : 0),
           },
           { at: event.now, level: "info", message: `Found an existing sent message for ${prospect.to}. It was not sent again.` },
         ),
