@@ -388,6 +388,16 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 
 .icon-pen:disabled { opacity: 0.4; cursor: default; }
 
+.who-mrr {
+  margin: 0;
+  min-width: 0;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
 .who-email,
 .review-row .snippet {
   margin: 0;

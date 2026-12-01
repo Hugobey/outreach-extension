@@ -10,6 +10,7 @@ export const FIELD_IDS = [
   "play_store_url",
   "industry",
   "country",
+  "estimated_mrr",
   "status",
   "last_contacted",
 ] as const;
@@ -230,6 +231,7 @@ export const FIELD_LABELS: Record<MappingField, string> = {
   play_store_url: "Google Play URL",
   industry: "Industry",
   country: "Country",
+  estimated_mrr: "Estimated MRR",
   status: "Outreach status",
   last_contacted: "Last contacted",
   custom: "Custom field",

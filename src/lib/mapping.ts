@@ -26,6 +26,17 @@ const SYNONYMS: Record<CanonicalField, string[]> = {
   play_store_url: ["play store url", "google play url", "google play", "play store", "play url", "android url"],
   industry: ["industry", "category", "vertical", "genre", "niche"],
   country: ["country", "nation", "hq country"],
+  estimated_mrr: [
+    "estimated mrr",
+    "est mrr",
+    "est. mrr",
+    "mrr",
+    "monthly recurring revenue",
+    "estimated monthly revenue",
+    "estimated revenue",
+    "est revenue",
+    "est. revenue",
+  ],
   status: ["status", "outreach status", "email status", "lead status", "crm status", "statut", "etat"],
   last_contacted: ["last contacted", "last contact", "last contact date", "contacted on", "date contacted", "dernier contact", "date de contact"],
 };
@@ -150,6 +161,7 @@ function sampleMatches(value: string, field: CanonicalField): boolean {
     return /^(to contact|a contacter|pending|sent|approved|skipped|invalid|failed|draft|new|contacted|replied|bounced|queued|opened)$/.test(plain);
   }
   if (field === "last_contacted") return /^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$/.test(text) || /^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$/.test(text);
+  if (field === "estimated_mrr") return looksLikeMrr(text);
   if (field === "full_name") return isPersonSample(text);
   if (field === "company_name") return looksLikeOrg(text);
   return !isEmailAddress(text) && !isWebUrl(text);
@@ -160,6 +172,13 @@ function isPersonSample(value: string): boolean {
   const words = value.trim().split(/\s+/);
   if (words.length < 1 || words.length > 4) return false;
   return words.every((word) => /^[\p{L}][\p{L}'’.-]*$/u.test(word.replace(/[()]/g, "")));
+}
+
+function looksLikeMrr(value: string): boolean {
+  const text = value.trim();
+  if (!text || text.length > 32 || !/\d/.test(text)) return false;
+  const compact = text.replace(/[<>~+\s]/g, "");
+  return /^(?:[$€£¥]\d[\d,.]*(?:[kmb])?|\d[\d,.]*[kmb])(?:-(?:[$€£¥]?\d[\d,.]*(?:[kmb])?|\d[\d,.]*[kmb]))?$/i.test(compact);
 }
 
 function looksLikeOrg(value: string): boolean {

@@ -130,7 +130,7 @@ test("addresses the status cell under the real header row and writes only that r
   };
   assert.equal(
     prospectStatusA1({ headers: sheet.headers, mappings: [status], sheetTitle: "O'Brien", headerRow: 2, rowIndex: 1 }),
-    "'O''Brien'!H4",
+    "'O''Brien'!I4",
   );
   const next = writeLocalStatus(sheet, [status], 2, "Approved");
   assert.equal(next.rows[1]?.at(-1), "Approved");
@@ -170,6 +170,21 @@ test("maps a last-contacted date and adds missing tracking columns without overw
   );
   assert.deepEqual(kept.added, ["Last contacted"]);
   assert.equal(kept.rows[0]?.[1], "to contact");
+});
+
+test("maps an estimated MRR column and keeps the cell text", () => {
+  const mappings = suggestMappings(
+    ["Email", "Estimated MRR", "App"],
+    [["maya@northstar.example", "<$5K", "Sylvi"]],
+  );
+  assert.equal(mappings.find((item) => item.column === "Estimated MRR")?.field, "estimated_mrr");
+  const fields = fieldsFromRow(["Email", "Estimated MRR", "App"], ["maya@northstar.example", "<$5K", "Sylvi"], mappings);
+  assert.equal(fields.estimated_mrr, "<$5K");
+  assert.equal(fields.email, "maya@northstar.example");
+  const shorthand = suggestMappings(["Est. MRR"], [["$12.4K"]]);
+  assert.equal(shorthand[0]?.field, "estimated_mrr");
+  const plain = suggestMappings(["Notes"], [["12000"]]);
+  assert.notEqual(plain[0]?.field, "estimated_mrr");
 });
 
 test("turns an App Store name and id into an App Store Tracker link", () => {

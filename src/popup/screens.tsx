@@ -246,6 +246,13 @@ function sheetStatus(prospect: PreparedProspect): string {
   return (prospect.fields.status ?? "").trim() || "empty";
 }
 
+function mrrLabel(value: string | undefined): string {
+  const text = (value ?? "").trim();
+  if (!text) return "";
+  if (/^mrr\b/i.test(text)) return text;
+  return `MRR ${text}`;
+}
+
 function PenIcon() {
   return (
     <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
@@ -337,6 +344,7 @@ export function ReviewScreen() {
           const open = openRow?.id === item.id;
           const name = displayName(item);
           const email = item.to || "No email";
+          const mrr = mrrLabel(item.fields.estimated_mrr);
           return (
             <article
               key={item.id}
@@ -362,6 +370,7 @@ export function ReviewScreen() {
                     <span className={`pill ${willSend ? "good" : sendable ? "" : "warn"}`}>{willSend ? "Send" : sendable ? "Hold" : sheetStatus(item)}</span>
                   </div>
                   <p className="who-email" title={email}>{email}</p>
+                  {mrr && <p className="who-mrr" title={mrr}>{mrr}</p>}
                   <p className="snippet" title={item.body}>{item.body.replace(/\s+/g, " ").trim()}</p>
                 </div>
               </div>
@@ -391,7 +400,7 @@ export function ReviewScreen() {
             <article className="card stack">
               {nameKindLabel(openRow.fields.name_kind) && <p className="meta">{nameKindLabel(openRow.fields.name_kind)}</p>}
               <p className="meta">{openRow.to || "No email address"} · {sheetStatus(openRow)}</p>
-              <p className="meta">{[openRow.fields.app_label || openRow.fields.app_name || openRow.fields.company_name, openRow.fields.industry].filter(Boolean).join(" · ")}</p>
+              <p className="meta">{[openRow.fields.app_label || openRow.fields.app_name || openRow.fields.company_name, openRow.fields.industry, mrrLabel(openRow.fields.estimated_mrr)].filter(Boolean).join(" · ")}</p>
               <div className="links">
                 {links.map(([label, href]) => <a key={label} href={href} target="_blank" rel="noreferrer">{label}</a>)}
               </div>
