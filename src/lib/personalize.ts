@@ -85,8 +85,26 @@ export function applyRules(fields: Record<string, string>, rules: Rule[]): Recor
 
   out.greeting = greetingFor(out);
   if (!(out.app_label ?? "").trim()) out.app_label = out.app_name || out.company_name || "your app";
+  out.name_or_company = nameOrCompany(out);
   out.appstoretracker_url = appStoreTrackerLink(out.app_store_url);
   return out;
+}
+
+/** Person name from the Contact column, or that same contact when it is a company. */
+export function nameOrCompany(fields: Record<string, string>): string {
+  const company = (fields.company_name ?? "").trim();
+  const app = (fields.app_name ?? "").trim();
+  const kind = fields.name_kind || "";
+  if (kind === "first_name" || kind === "last_name") {
+    const full = (fields.full_name ?? "").trim();
+    if (full && isPersonName(full, company, app)) return full;
+    const joined = [fields.first_name, fields.last_name].map((part) => (part ?? "").trim()).filter(Boolean).join(" ");
+    if (joined && isPersonName(joined, company, app)) return joined;
+  }
+  if (company) return company;
+  const contact = (fields.full_name ?? "").trim();
+  if (contact && !isPersonName(contact, company, app)) return contact;
+  return "";
 }
 
 export function greetingFor(fields: Record<string, string>): string {

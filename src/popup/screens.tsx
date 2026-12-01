@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { clientIdProblem, extensionChrome, oauthClientId } from "../lib/auth.ts";
 import { withLink } from "../lib/campaign.ts";
 import { parseSheetUrl } from "../lib/google.ts";
@@ -162,8 +162,14 @@ export function TemplateScreen() {
   const template = state.templates.find((item) => item.id === state.templateId) ?? state.templates[0];
   const [draft, setDraft] = useState(template);
   const [gmailDrafts, setGmailDrafts] = useState<{ id: string; subject: string; snippet: string }[] | null>(null);
+  const subjectRef = useRef<HTMLInputElement>(null);
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => setDraft(template), [template]);
-  const variables = ["greeting", "first_name", "last_name", "company_name", "app_label", "sender_name"];
+  const mapped = new Set(state.mappings.map((item) => item.field));
+  const variables = ["greeting", "name_or_company", "app_name", "app_label", "sender_name"];
+  for (const field of ["first_name", "last_name", "company_name", "industry"] as const) {
+    if (mapped.has(field)) variables.push(field);
+  }
   if (!draft) return null;
 
   const save = (patch: Partial<typeof draft>) => {
@@ -172,10 +178,32 @@ export function TemplateScreen() {
     updateTemplate(next);
   };
 
+  const insertToken = (token: string) => {
+    const snippet = `{{${token}}}`;
+    const subjectEl = subjectRef.current;
+    const bodyEl = bodyRef.current;
+    const focused = document.activeElement;
+    const field = focused === subjectEl ? "subject" : "body";
+    const el = field === "subject" ? subjectEl : bodyEl;
+    const current = field === "subject" ? draft.subject : draft.body;
+    const pointed = focused === subjectEl || focused === bodyEl;
+    const start = pointed && el ? el.selectionStart ?? current.length : current.length;
+    const end = pointed && el ? el.selectionEnd ?? start : current.length;
+    const next = `${current.slice(0, start)}${snippet}${current.slice(end)}`;
+    const cursor = start + snippet.length;
+    save(field === "subject" ? { subject: next } : { body: next });
+    requestAnimationFrame(() => {
+      const node = field === "subject" ? subjectRef.current : bodyRef.current;
+      if (!node) return;
+      node.focus();
+      node.setSelectionRange(cursor, cursor);
+    });
+  };
+
   return (
     <section className="stack">
       <h1>Template</h1>
-      <p className="lede">One subject and one message. The greeting fills in from the contact: a first name, a last name, a company, or a plain “Hi,”.</p>
+      <p className="lede">One subject and one message. Point in the subject or the message, then insert a variable at the cursor. Name or company reads the Contact column: a person’s name when that contact is a person, and the contact itself when it is a company. App name is the app name column.</p>
       <div className="card stack">
         <p className="label">Import a Gmail draft</p>
         <p className="lede">This copies one draft into the template. The original draft stays in Gmail. If a template does not appear, open it in Gmail first.</p>
@@ -194,11 +222,17 @@ export function TemplateScreen() {
         {gmailDrafts && gmailDrafts.length === 0 && <p className="lede">No drafts in this account.</p>}
       </div>
       <Field label="Your name"><input value={state.settings.senderName} onChange={(event) => updateSettings({ senderName: event.target.value })} placeholder="Used in the sign-off" /></Field>
-      <Field label="Subject"><input value={draft.subject} onChange={(event) => save({ subject: event.target.value })} /></Field>
-      <Field label="Message"><textarea value={draft.body} onChange={(event) => save({ body: event.target.value })} /></Field>
+      <Field label="Subject"><input ref={subjectRef} value={draft.subject} onChange={(event) => save({ subject: event.target.value })} /></Field>
+      <Field label="Message"><textarea ref={bodyRef} value={draft.body} onChange={(event) => save({ body: event.target.value })} /></Field>
       <div className="chips">
         {variables.map((token) => (
-          <button key={token} type="button" className="chip" onClick={() => save({ body: `${draft.body}{{${token}}}` })}>{`{{${token}}}`}</button>
+          <button
+            key={token}
+            type="button"
+            className="chip"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => insertToken(token)}
+          >{`{{${token}}}`}</button>
         ))}
       </div>
       <Primary data-action="prepare" disabled={Boolean(busy)} onClick={() => void prepare()}>{busy || "Prepare emails"}</Primary>

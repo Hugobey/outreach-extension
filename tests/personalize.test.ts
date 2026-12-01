@@ -181,6 +181,26 @@ test("one template greets a first name, a last name, a company, and no name", ()
   assert.match(none.body, /^Hi,\n\nI saw Kindred/);
 });
 
+test("name or company reads the contact column, and app name stays its own field", () => {
+  const person = personalizeMessage("Hello", "For {{name_or_company}}.", { full_name: "Maya Ellison" }, LOCKED_RULES);
+  assert.equal(person.context.name_or_company, "Maya Ellison");
+  assert.match(person.body, /For Maya Ellison\./);
+  const single = personalizeMessage("Hello", "{{name_or_company}}", { full_name: "Maya" }, LOCKED_RULES);
+  assert.equal(single.context.name_or_company, "Maya");
+  const company = personalizeMessage("Hello", "For {{name_or_company}}.", { full_name: "Northstar Lab" }, LOCKED_RULES);
+  assert.equal(company.context.name_kind, "company");
+  assert.equal(company.context.company_name, "Northstar Lab");
+  assert.equal(company.context.name_or_company, "Northstar Lab");
+  const last = personalizeMessage("Hello", "{{name_or_company}}", { last_name: "Ellison" }, LOCKED_RULES);
+  assert.equal(last.context.name_or_company, "Ellison");
+  const onlyCompany = personalizeMessage("Hello", "{{name_or_company}}", { company_name: "Kindred Walks" }, LOCKED_RULES);
+  assert.equal(onlyCompany.context.name_or_company, "Kindred Walks");
+  const brand = personalizeMessage("Hello", "{{name_or_company}} about {{app_name}}", { full_name: "Kindred", app_name: "Kindred" }, LOCKED_RULES);
+  assert.equal(brand.context.name_kind, "company");
+  assert.equal(brand.context.name_or_company, "Kindred");
+  assert.match(brand.body, /Kindred about Kindred/);
+});
+
 test("keeps the App Store Tracker link off the email", () => {
   const url = "https://apps.apple.com/us/app/sylvi-language-penpals/id6478706305";
   const message = personalizeMessage("Hello", "I saw {{app_label}}.\n\nBest,\nHugo", {
