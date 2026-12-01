@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { clientIdProblem, extensionChrome, oauthClientId } from "../lib/auth.ts";
 import { withLink } from "../lib/campaign.ts";
 import { parseSheetUrl } from "../lib/google.ts";
-import { appStoreTrackerLink, emailGate, isToContact } from "../lib/mapping.ts";
+import { emailGate, isToContact } from "../lib/mapping.ts";
 import { hasOptOut, planSend, summarize } from "../lib/queue.ts";
 import { sanitizeMailHtml } from "../lib/signature.ts";
 import { STEPS } from "../lib/style.ts";
@@ -361,12 +361,11 @@ export function ReviewScreen() {
     setMessage(setReview(item.id, include ? "approved" : "pending", edits));
   };
   const shownIds = contactRows.map((item) => item.id);
-  const trackerUrl = openRow ? appStoreTrackerLink(openRow.fields.app_store_url, openRow.fields.app_name) : "";
   const links = openRow
     ? [
         ["Website", withLink(openRow.fields.website ?? "")],
         ["App Store", withLink(openRow.fields.app_store_url ?? "")],
-        ["App Store Tracker", trackerUrl],
+        ["App Store Tracker", openRow.fields.appstoretracker_url ?? ""],
         ["Google Play", withLink(openRow.fields.play_store_url ?? "")],
       ].filter((entry): entry is [string, string] => Boolean(entry[1]))
     : [];
@@ -456,11 +455,6 @@ export function ReviewScreen() {
             <TextButton onClick={() => setMailTall((open) => !open)}>{mailTall ? "Show contact" : "Full height"}</TextButton>
             <TextButton onClick={() => setOpenId("")}>Close</TextButton>
           </div>
-          {!!links.length && (
-            <div className="links detail-links">
-              {links.map(([label, href]) => <a key={label} href={href} target="_blank" rel="noreferrer">{label}</a>)}
-            </div>
-          )}
           <div className="split">
             <article className="card stack detail-facts">
               <div className="detail-id">
@@ -468,6 +462,11 @@ export function ReviewScreen() {
                 <p className="meta" title={openRow.to || "No email address"}>{openRow.to || "No email address"} · {sheetStatus(openRow)}</p>
               </div>
               {detailFacts && <p className="meta">{detailFacts}</p>}
+              {!!links.length && (
+                <div className="links">
+                  {links.map(([label, href]) => <a key={label} href={href} target="_blank" rel="noreferrer">{label}</a>)}
+                </div>
+              )}
               {openRow.validation.status !== "valid" && openRow.validation.reason && <p className="samples">{openRow.validation.reason}</p>}
               {!!openRow.warnings.length && <ul className="warning-list">{openRow.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
             </article>

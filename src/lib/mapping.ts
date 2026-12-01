@@ -100,31 +100,25 @@ export function isAppStoreUrl(value: string): boolean {
   return /apps\.apple\.com|itunes\.apple\.com/i.test(value);
 }
 
-function trackerNameSlug(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
-/** App Store path `name/id123` becomes the App Store Tracker slug `name-123`. An id-only path uses the app name. */
-export function appStoreTrackerLink(url: string | undefined, appName?: string): string {
-  const match = (url ?? "").match(/\/app\/(?:([^/?#]+)\/)?id(\d+)/i);
-  if (!match) return "";
-  let rawName = match[1] ?? "";
-  try {
-    rawName = decodeURIComponent(rawName);
-  } catch {
-    rawName = match[1] ?? "";
+/**
+ * Apple `.../app/{slug}/id{digits}` becomes `https://www.appstoretracker.com/app/{slug}-{digits}`.
+ * `https://apps.apple.com/us/app/sylvi-language-penpals/id6478706305`
+ * becomes `https://www.appstoretracker.com/app/sylvi-language-penpals-6478706305`.
+ */
+export function appStoreTrackerLink(url: string | undefined): string {
+  const text = url ?? "";
+  const named = text.match(/\/app\/([^/?#]+)\/id(\d+)/i);
+  if (named) {
+    let slug = named[1];
+    try {
+      slug = decodeURIComponent(slug);
+    } catch {
+      slug = named[1];
+    }
+    if (!/^id\d+$/i.test(slug)) return `https://www.appstoretracker.com/app/${slug}-${named[2]}`;
   }
-  const fromUrl = trackerNameSlug(rawName);
-  const fromName = /^id\d+$/i.test(fromUrl) ? "" : fromUrl;
-  const fallback = trackerNameSlug(appName ?? "");
-  const name = fromName || (/^id\d+$/i.test(fallback) ? "" : fallback);
-  const slug = name ? `${name}-${match[2]}` : match[2];
-  return `https://www.appstoretracker.com/app/${slug}`;
+  const bare = text.match(/\/app\/id(\d+)/i);
+  return bare ? `https://www.appstoretracker.com/app/${bare[1]}` : "";
 }
 
 export function isPlayStoreUrl(value: string): boolean {

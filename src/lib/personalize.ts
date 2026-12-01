@@ -88,7 +88,7 @@ export function applyRules(fields: Record<string, string>, rules: Rule[]): Recor
   out.greeting = greetingFor(out);
   if (!(out.app_label ?? "").trim()) out.app_label = out.app_name || out.company_name || "your app";
   out.name_or_company = nameOrCompany(out);
-  out.appstoretracker_url = appStoreTrackerLink(out.app_store_url, out.app_name);
+  out.appstoretracker_url = appStoreTrackerLink(out.app_store_url);
   return out;
 }
 
