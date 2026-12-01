@@ -212,6 +212,53 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
   font-size: 12px;
 }
 
+.pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 26px;
+  white-space: nowrap;
+  line-height: 1;
+  box-sizing: border-box;
+}
+
+.review-head > strong { min-width: 0; }
+
+.review-list { display: grid; gap: 6px; }
+
+.review-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  text-align: left;
+  width: 100%;
+  background: var(--raise);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.review-row.on { border-color: rgba(61, 220, 151, 0.45); }
+
+.review-row:disabled { opacity: 0.72; cursor: default; }
+
+.review-row .who {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-row .snippet {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .pill.good { color: var(--accent); border-color: rgba(61, 220, 151, 0.4); }
 .pill.warn { color: var(--amber); border-color: rgba(230, 177, 92, 0.45); }
 .pill.bad { color: var(--danger); border-color: rgba(255, 107, 120, 0.45); }

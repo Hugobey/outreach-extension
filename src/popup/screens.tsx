@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { clientIdProblem, extensionChrome, oauthClientId } from "../lib/auth.ts";
 import { withLink } from "../lib/campaign.ts";
 import { parseSheetUrl } from "../lib/google.ts";
-import { emailGate } from "../lib/mapping.ts";
+import { emailGate, isToContact } from "../lib/mapping.ts";
 import { hasOptOut, planSend, summarize } from "../lib/queue.ts";
-import { STEPS, VARIANT_LABELS, VOICE_NOTES, withVariants } from "../lib/style.ts";
-import { FIELD_IDS, FIELD_LABELS, type Condition, type Mapping, type MappingField, type NameKind, type PreparedProspect, type Rule, type TemplateVariant } from "../lib/types.ts";
+import { STEPS } from "../lib/style.ts";
+import { FIELD_LABELS, type Mapping, type MappingField, type PreparedProspect } from "../lib/types.ts";
 import { useOutreach } from "./store.tsx";
 import { Field, formatDuration, Primary, Quiet, TextButton } from "./ui.tsx";
 
@@ -44,7 +44,7 @@ export function ConnectScreen() {
       <div className="card stack">
         <p className="label">Permissions</p>
         <ul className="perms">
-          <li>Read the spreadsheet you pick, and write a Status column when you add one or update a row.</li>
+          <li>Read the spreadsheet you pick, and write Status and Last contacted when an email is sent.</li>
           <li>See spreadsheet names so you can choose one.</li>
           <li>Send mail as you, and check Sent for message ids.</li>
           <li>Read draft bodies so you can import a Gmail template. The inbox is not read.</li>
@@ -117,21 +117,21 @@ export function ImportScreen() {
 }
 
 export function MapScreen() {
-  const { state, setMapping, saveMappingPreset, createStatusColumn, go, busy } = useOutreach();
+  const { state, setMapping, saveMappingPreset, ensureTrackedColumns, go, busy } = useOutreach();
   const gate = emailGate(state.mappings);
   const status = state.mappings.find((mapping) => mapping.field === "status");
+  const contacted = state.mappings.find((mapping) => mapping.field === "last_contacted");
+  const continueNext = async () => {
+    await ensureTrackedColumns();
+    go("template");
+  };
   return (
     <section className="stack">
       <h1>Map the columns</h1>
       <p className="lede">{state.sheet?.title} · {state.sheet?.sheetTitle} · {state.sheet?.rows.length ?? 0} prospects</p>
-      <p className="lede">If the sheet uses another name for status, choose Outreach status in that column’s menu.</p>
-      {status ? (
-        <p className="lede">Status column: {status.column}. Values update when you approve, skip, or send.</p>
-      ) : (
-        <Quiet data-action="add-status" disabled={Boolean(busy)} onClick={() => void createStatusColumn()}>
-          {busy || "Add a Status column to the sheet"}
-        </Quiet>
-      )}
+      <p className="lede">Only a status of “to contact” can be sent. After a send, that cell becomes “sent” and Last contacted gets the date.</p>
+      {status ? <p className="lede">Status column: {status.column}.</p> : <p className="lede">Status is not mapped yet. Continue adds it.</p>}
+      {contacted ? <p className="lede">Last contacted column: {contacted.column}.</p> : <p className="lede">Last contacted is not mapped yet. Continue adds it.</p>}
       {state.mappings.map((mapping) => (
         <article key={mapping.column} className="row-card stack">
           <div className="review-head">
@@ -151,46 +151,34 @@ export function MapScreen() {
       {!gate.ok && <p className="notice warn" role="status">{gate.message}</p>}
       <div className="actions">
         <Quiet onClick={saveMappingPreset}>Save this mapping</Quiet>
-        <Primary data-action="continue" disabled={!gate.ok} onClick={() => go("template")}>Continue</Primary>
+        <Primary data-action="continue" disabled={!gate.ok || Boolean(busy)} onClick={() => void continueNext()}>{busy || "Continue"}</Primary>
       </div>
     </section>
   );
 }
 
 export function TemplateScreen() {
-  const { state, chooseTemplate, updateTemplate, addTemplate, updateSettings, addRule, toggleRule, deleteRule, prepare, busy, installed, listGmailDrafts, importGmailDraft } = useOutreach();
+  const { state, updateTemplate, updateSettings, prepare, busy, installed, listGmailDrafts, importGmailDraft } = useOutreach();
   const template = state.templates.find((item) => item.id === state.templateId) ?? state.templates[0];
-  const [draft, setDraft] = useState(template ? withVariants(template) : template);
-  const [kind, setKind] = useState<NameKind>("first_name");
+  const [draft, setDraft] = useState(template);
   const [gmailDrafts, setGmailDrafts] = useState<{ id: string; subject: string; snippet: string }[] | null>(null);
-  useEffect(() => setDraft(template ? withVariants(template) : template), [template]);
-  const variables = ["greeting", "first_name", "last_name", "full_name", "company_name", "app_name", "app_label", "website", "industry", "app_store_url", "play_store_url", "sender_name", "intro"];
+  useEffect(() => setDraft(template), [template]);
+  const variables = ["greeting", "first_name", "last_name", "company_name", "app_label", "appstoretracker_url", "sender_name"];
   if (!draft) return null;
-  const variants = withVariants(draft).variants ?? [];
-  const selected = variants.find((item) => item.kind === kind) ?? variants[0];
 
-  const save = (next: typeof draft) => {
+  const save = (patch: Partial<typeof draft>) => {
+    const next = { ...draft, ...patch, variants: undefined };
     setDraft(next);
     updateTemplate(next);
-  };
-  const saveVariant = (patch: Partial<TemplateVariant>) => {
-    if (!selected) return;
-    const nextVariants = variants.map((item) => (item.kind === selected.kind ? { ...item, ...patch } : item));
-    save({ ...draft, variants: nextVariants });
   };
 
   return (
     <section className="stack">
-      <h1>Choose a template</h1>
-      <div className="chips">
-        {state.templates.map((item) => (
-          <button key={item.id} type="button" className={`chip ${item.id === draft.id ? "pill good" : ""}`} onClick={() => chooseTemplate(item.id)}>{item.name}</button>
-        ))}
-        <button type="button" className="chip" onClick={addTemplate}>New</button>
-      </div>
+      <h1>Template</h1>
+      <p className="lede">One subject and one message. The greeting fills in from the contact: a first name, a last name, a company, or a plain “Hi,”.</p>
       <div className="card stack">
         <p className="label">Import a Gmail draft</p>
-        <p className="lede">Gmail keeps templates as drafts. This copies one into Outreach. The original draft stays in Gmail. If a template does not appear, open it in Gmail first.</p>
+        <p className="lede">This copies one draft into the template. The original draft stays in Gmail. If a template does not appear, open it in Gmail first.</p>
         <Quiet
           data-action="list-drafts"
           disabled={!installed || Boolean(busy)}
@@ -205,108 +193,17 @@ export function TemplateScreen() {
         ))}
         {gmailDrafts && gmailDrafts.length === 0 && <p className="lede">No drafts in this account.</p>}
       </div>
-      <Field label="Template name"><input value={draft.name} onChange={(event) => save({ ...draft, name: event.target.value })} /></Field>
       <Field label="Your name"><input value={state.settings.senderName} onChange={(event) => updateSettings({ senderName: event.target.value })} placeholder="Used in the sign-off" /></Field>
-      <p className="lede">Edit the version for the selected condition. A first name, a last name with no first name, a company, or no name each keeps its own subject and message. Turn a condition off to use the base template.</p>
-      <p className="lede">A single word in a full-name column counts as a first name. Map a surname-only column to Contact last name.</p>
-      <div className="chips">
-        {variants.map((item) => (
-          <button key={item.kind} type="button" className={`chip ${item.kind === selected?.kind ? "pill good" : ""}`} onClick={() => setKind(item.kind)}>
-            {VARIANT_LABELS[item.kind]}{item.enabled ? "" : " · off"}
-          </button>
-        ))}
-      </div>
-      {selected && (
-        <>
-          <Quiet data-action="toggle-condition" onClick={() => saveVariant({ enabled: !selected.enabled })}>{selected.enabled ? "Condition on" : "Condition off"}</Quiet>
-          <Field label={`${VARIANT_LABELS[selected.kind]} subject`}><input value={selected.subject} onChange={(event) => saveVariant({ subject: event.target.value })} /></Field>
-          <Field label={`${VARIANT_LABELS[selected.kind]} message`}><textarea value={selected.body} onChange={(event) => saveVariant({ body: event.target.value })} /></Field>
-        </>
-      )}
+      <Field label="Subject"><input value={draft.subject} onChange={(event) => save({ subject: event.target.value })} /></Field>
+      <Field label="Message"><textarea value={draft.body} onChange={(event) => save({ body: event.target.value })} /></Field>
       <div className="chips">
         {variables.map((token) => (
-          <button key={token} type="button" className="chip" onClick={() => selected && saveVariant({ body: `${selected.body}{{${token}}}` })}>{`{{${token}}}`}</button>
+          <button key={token} type="button" className="chip" onClick={() => save({ body: `${draft.body}{{${token}}}` })}>{`{{${token}}}`}</button>
         ))}
       </div>
-      <div className="card stack">
-        <p className="label">Writing patterns</p>
-        {VOICE_NOTES.map((note) => <p key={note} className="lede">{note}</p>)}
-        <p className="lede">Your rules run first. Built-in greeting rules fill anything you leave empty. Nothing is rewritten by a model at send time.</p>
-      </div>
-      <RuleEditor rules={state.rules} onAdd={addRule} onToggle={toggleRule} onDelete={deleteRule} />
       <Primary data-action="prepare" disabled={Boolean(busy)} onClick={() => void prepare()}>{busy || "Prepare emails"}</Primary>
       <p className="lede">Preparing again replaces review edits. A domain check sends only the domain to Google Public DNS.</p>
     </section>
-  );
-}
-
-type RuleOp = "empty" | "not_empty" | "equals" | "equals_field" | "contains" | "looks_like_company";
-
-function RuleEditor({ rules, onAdd, onToggle, onDelete }: { rules: Rule[]; onAdd: (rule: Rule) => void; onToggle: (id: string) => void; onDelete: (id: string) => void }) {
-  const [field, setFieldName] = useState("industry");
-  const [op, setOp] = useState<RuleOp>("equals");
-  const [value, setMatch] = useState("");
-  const [target, setTarget] = useState("intro");
-  const [replacement, setReplacement] = useState("");
-  const condition = (): Condition => {
-    if (op === "empty" || op === "not_empty" || op === "looks_like_company") return { op, field };
-    if (op === "equals_field") return { op, field, other: value || "company_name" };
-    if (op === "contains" || op === "equals") return { op, field, value };
-    return { op: "not_empty", field };
-  };
-  return (
-    <div className="stack">
-      {rules.map((rule) => (
-        <article key={rule.id} className="row-card review-head">
-          <div>
-            <strong>{rule.label}</strong>
-            <p className="lede">{rule.locked ? "Built in" : "Your rule"} · sets {rule.setField}</p>
-          </div>
-          <div className="actions">
-            <Quiet onClick={() => onToggle(rule.id)}>{rule.enabled ? "On" : "Off"}</Quiet>
-            {!rule.locked && <button type="button" className="danger" onClick={() => onDelete(rule.id)}>Remove</button>}
-          </div>
-        </article>
-      ))}
-      <div className="card stack">
-        <p className="label">Add a rule</p>
-        <div className="split-actions">
-          <select aria-label="Rule field" value={field} onChange={(event) => setFieldName(event.target.value)}>
-            {FIELD_IDS.map((id) => <option key={id} value={id}>{FIELD_LABELS[id]}</option>)}
-          </select>
-          <select aria-label="Rule operator" value={op} onChange={(event) => setOp(event.target.value as RuleOp)}>
-            <option value="empty">is empty</option>
-            <option value="not_empty">is not empty</option>
-            <option value="equals">equals</option>
-            <option value="equals_field">equals another field</option>
-            <option value="contains">contains</option>
-            <option value="looks_like_company">looks like a company</option>
-          </select>
-        </div>
-        {(op === "equals" || op === "contains" || op === "equals_field") && (
-          <input aria-label="Rule value" value={value} placeholder={op === "equals_field" ? "company_name" : "Fitness"} onChange={(event) => setMatch(event.target.value)} />
-        )}
-        <input aria-label="Field to set" value={target} onChange={(event) => setTarget(event.target.value)} placeholder="intro" />
-        <input aria-label="Value to set" value={replacement} onChange={(event) => setReplacement(event.target.value)} placeholder="Sentence to insert. {{app_label}} is allowed." />
-        <Quiet
-          data-action="add-rule"
-          onClick={() => {
-            if (!target.trim() || !replacement.trim()) return;
-            onAdd({
-              id: crypto.randomUUID(),
-              label: `If ${field} ${op.replaceAll("_", " ")}`,
-              enabled: true,
-              when: condition(),
-              setField: target.trim(),
-              setValue: replacement.trim(),
-            });
-            setReplacement("");
-          }}
-        >
-          Add rule
-        </Quiet>
-      </div>
-    </div>
   );
 }
 
@@ -340,28 +237,28 @@ function nameKindLabel(kind: string | undefined): string {
   return "";
 }
 
-function prospectLabel(prospect: PreparedProspect, sample: boolean): string {
-  if (prospect.send === "sent") return sample ? "Previewed" : "Sent";
-  if (prospect.send === "failed") return "Failed";
-  if (prospect.send === "unknown") return "Unknown";
-  if (prospect.send === "sending") return "Sending";
-  if (prospect.send === "queued") return "Queued";
-  if (prospect.review === "approved") return "Approved";
-  if (prospect.review === "skipped") return "Skipped";
-  if (prospect.review === "invalid") return "Invalid";
-  return "Pending review";
+function displayName(prospect: PreparedProspect): string {
+  return prospect.fields.full_name || [prospect.fields.first_name, prospect.fields.last_name].filter(Boolean).join(" ") || prospect.fields.company_name || prospect.fields.app_name || "Unnamed prospect";
+}
+
+function sheetStatus(prospect: PreparedProspect): string {
+  if (prospect.send === "sent") return "sent";
+  return (prospect.fields.status ?? "").trim() || "empty";
+}
+
+function messageStart(body: string): string {
+  const text = body.replace(/\s+/g, " ").trim();
+  return text.length > 90 ? `${text.slice(0, 90).trimEnd()}…` : text;
 }
 
 export function ReviewScreen() {
-  const { state, updateProspect, setReview, approveMany, suppressProspect, go } = useOutreach();
+  const { state, updateProspect, setReview, go } = useOutreach();
   const prospects = state.campaign?.prospects ?? [];
-  const [cursor, setCursor] = useState(0);
-  const [filter, setFilter] = useState<"all" | "pending" | "approved">("all");
-  const [picked, setPicked] = useState<string[]>([]);
+  const contactRows = prospects.filter((item) => isToContact(item.fields.status));
+  const [openId, setOpenId] = useState(contactRows[0]?.id ?? "");
   const [message, setMessage] = useState("");
-  const visible = prospects.filter((prospect) => (filter === "all" ? true : prospect.review === filter));
-  const prospect = visible[Math.min(cursor, Math.max(0, visible.length - 1))];
-  const reviewed = prospects.filter((item) => item.review !== "pending").length;
+  const prospect = contactRows.find((item) => item.id === openId) ?? contactRows[0];
+  const contactIndex = prospect ? contactRows.findIndex((item) => item.id === prospect.id) : -1;
   const [subject, setSubject] = useState(prospect?.subject ?? "");
   const [body, setBody] = useState(prospect?.body ?? "");
   useEffect(() => {
@@ -369,87 +266,86 @@ export function ReviewScreen() {
     setBody(prospect?.body ?? "");
   }, [prospect?.id, prospect?.subject, prospect?.body]);
 
-  if (!prospect) {
-    return (
-      <section className="stack">
-        <h1>Nothing in this view</h1>
-        <Quiet onClick={() => setFilter("all")}>Show all prospects</Quiet>
-      </section>
-    );
-  }
-
-  const saveEdits = () => updateProspect(prospect.id, { subject, body });
-  const act = (review: "approved" | "skipped" | "invalid") => {
+  const saveEdits = () => {
+    if (prospect) updateProspect(prospect.id, { subject, body });
+  };
+  const openContact = (index: number) => {
+    const next = contactRows[index];
+    if (next) setOpenId(next.id);
+  };
+  const act = (review: "approved" | "pending") => {
+    if (!prospect) return;
     const reason = setReview(prospect.id, review, { subject, body });
     setMessage(reason);
-    if (!reason) setCursor((value) => Math.min(value + 1, visible.length - 1));
+    if (!reason && review === "approved") openContact(contactIndex + 1);
   };
-  const links = [
-    ["Website", withLink(prospect.fields.website ?? "")],
-    ["App Store", withLink(prospect.fields.app_store_url ?? "")],
-    ["Google Play", withLink(prospect.fields.play_store_url ?? "")],
-  ].filter((entry): entry is [string, string] => Boolean(entry[1]));
+  const links = prospect
+    ? [
+        ["Website", withLink(prospect.fields.website ?? "")],
+        ["App Store", withLink(prospect.fields.app_store_url ?? "")],
+        ["App Store Tracker", prospect.fields.appstoretracker_url ?? ""],
+        ["Google Play", withLink(prospect.fields.play_store_url ?? "")],
+      ].filter((entry): entry is [string, string] => Boolean(entry[1]))
+    : [];
 
   return (
     <section className="stack">
       <div className="review-head">
-        <p className="count" data-count="reviewed">{reviewed} of {prospects.length} emails reviewed.</p>
-        <span className={`pill ${tone(prospectLabel(prospect, state.campaign?.mode === "sample"))}`}>{prospectLabel(prospect, state.campaign?.mode === "sample")}</span>
+        <p className="count" data-count="reviewed">{contactRows.filter((item) => item.review === "approved").length} of {contactRows.length} to-contact rows approved.</p>
       </div>
-      <div className="chips">
-        {(["all", "pending", "approved"] as const).map((item) => (
-          <button key={item} type="button" className="chip" onClick={() => { setFilter(item); setCursor(0); }}>{item}</button>
-        ))}
+      <p className="lede">Every row is listed. Previous and next stay inside rows marked “to contact”. Other statuses are shown and are not sent.</p>
+      <div className="review-list">
+        {prospects.map((item) => {
+          const openable = isToContact(item.fields.status);
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className={`review-row ${item.id === prospect?.id ? "on" : ""}`}
+              disabled={!openable}
+              onClick={() => setOpenId(item.id)}
+            >
+              <span className="who"><strong>{displayName(item)}</strong> · {item.to || "No email"}</span>
+              <span className={`pill ${isToContact(item.fields.status) ? "" : "warn"}`}>{sheetStatus(item)}</span>
+              <span className="snippet">{messageStart(item.body)}</span>
+            </button>
+          );
+        })}
       </div>
-      <div className="split">
-        <article className="card stack">
-          <h2 className="person">{prospect.fields.full_name || [prospect.fields.first_name, prospect.fields.last_name].filter(Boolean).join(" ") || prospect.fields.company_name || "Unnamed prospect"}</h2>
-          {nameKindLabel(prospect.fields.name_kind) && <p className="meta">{nameKindLabel(prospect.fields.name_kind)}</p>}
-          <p className="meta">{prospect.to || "No email address"}</p>
-          <p className="meta">{[prospect.fields.app_label || prospect.fields.app_name || prospect.fields.company_name, prospect.fields.industry].filter(Boolean).join(" · ")}</p>
-          <div className="links">
-            {links.map(([label, href]) => <a key={label} href={href} target="_blank" rel="noreferrer">{label}</a>)}
-          </div>
-          <span className={`pill ${tone(prospect.validation.status === "valid" ? "Valid" : prospect.validation.status === "unverified" ? "Unverified" : "Invalid")}`}>
-            {prospect.validation.status}
-          </span>
-          <p className="samples">{prospect.validation.reason}</p>
-          {!!prospect.warnings.length && <ul className="warning-list">{prospect.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
-        </article>
-        <article className="card stack">
-          <Field label="To"><input value={prospect.to} readOnly /></Field>
-          <Field label="Subject"><input value={subject} onChange={(event) => setSubject(event.target.value)} onBlur={saveEdits} /></Field>
-          <Field label="Message"><textarea value={body} onChange={(event) => setBody(event.target.value)} onBlur={saveEdits} /></Field>
-        </article>
-      </div>
+      {prospect && (
+        <div className="split">
+          <article className="card stack">
+            <h2 className="person">{displayName(prospect)}</h2>
+            {nameKindLabel(prospect.fields.name_kind) && <p className="meta">{nameKindLabel(prospect.fields.name_kind)}</p>}
+            <p className="meta">{prospect.to || "No email address"}</p>
+            <p className="meta">{[prospect.fields.app_label || prospect.fields.app_name || prospect.fields.company_name, prospect.fields.industry].filter(Boolean).join(" · ")}</p>
+            <div className="links">
+              {links.map(([label, href]) => <a key={label} href={href} target="_blank" rel="noreferrer">{label}</a>)}
+            </div>
+            <span className={`pill ${tone(prospect.validation.status === "valid" ? "Valid" : prospect.validation.status === "unverified" ? "Unverified" : "Invalid")}`}>
+              {prospect.validation.status}
+            </span>
+            <p className="samples">{prospect.validation.reason}</p>
+            {!!prospect.warnings.length && <ul className="warning-list">{prospect.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
+          </article>
+          <article className="card stack">
+            <Field label="To"><input value={prospect.to} readOnly /></Field>
+            <Field label="Subject"><input value={subject} onChange={(event) => setSubject(event.target.value)} onBlur={saveEdits} /></Field>
+            <Field label="Message"><textarea value={body} onChange={(event) => setBody(event.target.value)} onBlur={saveEdits} /></Field>
+          </article>
+        </div>
+      )}
       <div className="dock">
         <div className="pager">
-          <Quiet data-action="previous" onClick={() => setCursor((value) => Math.max(0, value - 1))}>Previous</Quiet>
-          <span className="count">{Math.min(cursor, visible.length - 1) + 1} / {visible.length}</span>
-          <Quiet data-action="next" onClick={() => setCursor((value) => Math.min(visible.length - 1, value + 1))}>Next</Quiet>
+          <Quiet data-action="previous" disabled={contactIndex <= 0} onClick={() => openContact(contactIndex - 1)}>Previous</Quiet>
+          <span className="count">{contactRows.length ? contactIndex + 1 : 0} / {contactRows.length}</span>
+          <Quiet data-action="next" disabled={contactIndex < 0 || contactIndex >= contactRows.length - 1} onClick={() => openContact(contactIndex + 1)}>Next</Quiet>
         </div>
         {message && <p className="notice warn" role="status">{message}</p>}
-        <Primary data-action="approve" onClick={() => act("approved")}>Approve email</Primary>
         <div className="actions">
-          <Quiet data-action="skip" onClick={() => act("skipped")}>Skip</Quiet>
-          <Quiet data-action="invalid" onClick={() => act("invalid")}>Mark invalid</Quiet>
-          <Quiet onClick={() => { saveEdits(); setMessage("Edits saved."); }}>Save</Quiet>
-          <button type="button" className="danger" onClick={() => suppressProspect(prospect.id)}>Suppress</button>
+          <Primary data-action="approve" disabled={!prospect} onClick={() => act("approved")}>Approve</Primary>
+          <Quiet data-action="decline" disabled={!prospect} onClick={() => act("pending")}>Don't approve</Quiet>
         </div>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={picked.includes(prospect.id)}
-            onChange={(event) => setPicked((current) => event.target.checked ? [...current, prospect.id] : current.filter((id) => id !== prospect.id))}
-          />
-          Include this prospect in a multi-approve
-        </label>
-        <Quiet
-          data-action="approve-selected"
-          onClick={() => setMessage(approveMany(picked.length ? picked : visible.filter((item) => item.review === "pending").map((item) => item.id)))}
-        >
-          {picked.length ? `Approve ${picked.length} selected` : "Approve pending in this view"}
-        </Quiet>
         <Primary data-action="to-send" onClick={() => go("send")}>Review the send</Primary>
       </div>
     </section>

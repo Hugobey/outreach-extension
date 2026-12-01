@@ -1,7 +1,7 @@
 import { extensionChrome, getAuthToken, removeCachedToken, type QueueCommand } from "../lib/auth.ts";
-import { outreachLabel } from "../lib/campaign.ts";
+import { sheetDate } from "../lib/campaign.ts";
 import { buildRawMessage } from "../lib/mime.ts";
-import { classifyGmailFailure, findSentMessage, GoogleApiError, sendRaw, writeSheetCell } from "../lib/google.ts";
+import { classifyGmailFailure, findSentMessage, GoogleApiError, sendRaw, writeSheetCells } from "../lib/google.ts";
 import { reduceQueue, summarize, type QueueEvent } from "../lib/queue.ts";
 import { loadState, saveState } from "../lib/storage.ts";
 import type { PersistedState, QueueSnapshot } from "../lib/types.ts";
@@ -52,12 +52,15 @@ async function mirrorStatus(state: PersistedState, id: string): Promise<void> {
   const campaign = state.campaign;
   if (!campaign || campaign.mode !== "live" || !campaign.spreadsheetId) return;
   const prospect = campaign.prospects.find((item) => item.id === id);
-  if (!prospect?.statusA1) return;
-  const label = outreachLabel(prospect);
-  if (label === "Queued") return;
+  if (!prospect || prospect.send !== "sent") return;
+  const cells = [
+    prospect.statusA1 ? { range: prospect.statusA1, value: "sent" } : null,
+    prospect.lastContactedA1 ? { range: prospect.lastContactedA1, value: sheetDate() } : null,
+  ].filter((cell): cell is { range: string; value: string } => Boolean(cell));
+  if (!cells.length) return;
   try {
     const token = await getAuthToken(false);
-    await writeSheetCell(token, campaign.spreadsheetId, prospect.statusA1, label);
+    await writeSheetCells(token, campaign.spreadsheetId, cells);
   } catch {
     // A sheet update must not change a send that Gmail already accepted.
   }

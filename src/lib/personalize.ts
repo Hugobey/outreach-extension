@@ -1,3 +1,4 @@
+import { appStoreTrackerLink, normalizeEmail } from "./mapping.ts";
 import { classifyContact, isPersonName, looksLikeCompany, parseContact, sameText } from "./names.ts";
 import type { Condition, Rule, TemplateVariant } from "./types.ts";
 
@@ -9,6 +10,7 @@ export function normalizeFields(input: Record<string, string>): Record<string, s
     fields.email = fields.full_name;
     fields.full_name = "";
   }
+  if (fields.email) fields.email = normalizeEmail(fields.email);
 
   if (fields.full_name) {
     const parsed = parseContact(fields.full_name);
@@ -78,9 +80,34 @@ export function applyRules(fields: Record<string, string>, rules: Rule[]): Recor
     out[rule.setField] = interpolate(rule.setValue, out).trim();
   }
 
-  if (!(out.greeting ?? "").trim()) out.greeting = "Hi,";
+  out.greeting = greetingFor(out);
   if (!(out.app_label ?? "").trim()) out.app_label = out.app_name || out.company_name || "your app";
+  out.appstoretracker_url = appStoreTrackerLink(out.app_store_url);
   return out;
+}
+
+export function greetingFor(fields: Record<string, string>): string {
+  const kind = fields.name_kind || "none";
+  if (kind === "first_name" && fields.first_name) return `Hi ${fields.first_name},`;
+  if (kind === "last_name" && fields.last_name) return `Hi ${fields.last_name},`;
+  if (kind === "company") {
+    const name = fields.company_name || fields.full_name || fields.app_name;
+    return name ? `Hi ${name} team,` : "Hi,";
+  }
+  return "Hi,";
+}
+
+const GREETING_LINE = /^(hi|hello|hey|dear|bonjour|salut)\b/i;
+
+export function ensureGreeting(body: string): string {
+  if (/\{\{\s*greeting\s*\}\}/i.test(body)) return body;
+  const lines = body.split("\n");
+  const index = lines.findIndex((line) => line.trim());
+  if (index >= 0 && GREETING_LINE.test(lines[index].trim())) {
+    lines[index] = "{{greeting}}";
+    return lines.join("\n");
+  }
+  return `{{greeting}}\n\n${body}`;
 }
 
 function evaluateExpression(expression: string, fields: Record<string, string>): boolean {
@@ -126,6 +153,18 @@ function renderBlocks(input: string, fields: Record<string, string>): string {
   return output;
 }
 
+function attachTrackerLink(body: string, url: string): string {
+  const link = url.trim();
+  if (!link || body.includes(link)) return body;
+  const line = `App Store Tracker: ${link}`;
+  const signoff = body.search(/\nBest,\n/);
+  if (signoff >= 0) {
+    const head = body.slice(0, signoff).replace(/\n+$/, "");
+    return `${head}\n\n${line}\n\n${body.slice(signoff + 1)}`;
+  }
+  return `${body.replace(/\n+$/, "")}\n\n${line}`;
+}
+
 export function cleanupCopy(value: string): string {
   return value.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
@@ -146,6 +185,7 @@ export function personalizeMessage(
   const context = applyRules(fields, rules);
   const kind = context.name_kind || "none";
   const variant = variants?.find((item) => item.enabled && item.kind === kind);
-  const rendered = renderTemplate(variant?.subject || subject, variant?.body || body, context);
-  return { ...rendered, context };
+  const sourceBody = variant?.body || body;
+  const rendered = renderTemplate(variant?.subject || subject, variant ? sourceBody : ensureGreeting(sourceBody), context);
+  return { subject: rendered.subject, body: attachTrackerLink(rendered.body, context.appstoretracker_url ?? ""), context };
 }

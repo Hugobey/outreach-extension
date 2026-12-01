@@ -27,6 +27,7 @@ const SYNONYMS: Record<CanonicalField, string[]> = {
   industry: ["industry", "category", "vertical", "genre", "niche"],
   country: ["country", "nation", "hq country"],
   status: ["status", "outreach status", "email status", "lead status", "crm status", "statut", "etat"],
+  last_contacted: ["last contacted", "last contact", "last contact date", "contacted on", "date contacted", "dernier contact", "date de contact"],
 };
 
 const INDUSTRY_HINT =
@@ -74,8 +75,34 @@ export function isEmailAddress(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
+export function normalizeEmail(value: string): string {
+  const match = value.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
+  return match ? match[0].toLowerCase() : value.trim();
+}
+
+export function isToContact(value: string | undefined): boolean {
+  const text = (value ?? "").trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+  return text === "to contact" || text === "a contacter";
+}
+
 export function isAppStoreUrl(value: string): boolean {
   return /apps\.apple\.com|itunes\.apple\.com/i.test(value);
+}
+
+/** App Store path `name/id123` becomes the App Store Tracker slug `name-123`. */
+export function appStoreTrackerLink(url: string | undefined): string {
+  const match = (url ?? "").match(/\/app\/(?:([^/?#]+)\/)?id(\d+)/i);
+  if (!match) return "";
+  let rawName = match[1] ?? "";
+  try {
+    rawName = decodeURIComponent(rawName);
+  } catch {
+    rawName = match[1] ?? "";
+  }
+  rawName = rawName.replace(/\/+$/, "");
+  const name = /^id\d+$/i.test(rawName) ? "" : rawName;
+  const slug = name ? `${name}-${match[2]}` : match[2];
+  return `https://www.appstoretracker.com/app/${slug}`;
 }
 
 export function isPlayStoreUrl(value: string): boolean {
@@ -118,7 +145,11 @@ function sampleMatches(value: string, field: CanonicalField): boolean {
   if (field === "country") return COUNTRIES.has(text.toLowerCase());
   if (field === "industry") return INDUSTRY_HINT.test(text) && !isWebUrl(text) && !isEmailAddress(text);
   if (field === "first_name" || field === "last_name") return isPersonSample(text) && text.split(/\s+/).length === 1;
-  if (field === "status") return /^(pending|sent|approved|skipped|invalid|failed|draft|new|contacted|replied|bounced|queued|opened)$/i.test(text);
+  if (field === "status") {
+    const plain = text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+    return /^(to contact|a contacter|pending|sent|approved|skipped|invalid|failed|draft|new|contacted|replied|bounced|queued|opened)$/.test(plain);
+  }
+  if (field === "last_contacted") return /^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$/.test(text) || /^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$/.test(text);
   if (field === "full_name") return isPersonSample(text);
   if (field === "company_name") return looksLikeOrg(text);
   return !isEmailAddress(text) && !isWebUrl(text);
@@ -340,6 +371,40 @@ export function applySavedMapping(mappings: Mapping[], saved: SavedMapping): Map
     );
   }
   return next;
+}
+
+export function withTrackedColumns(sheet: { headers: string[]; rows: string[][] }, mappings: Mapping[]): { headers: string[]; rows: string[][]; mappings: Mapping[]; added: string[] } {
+  const headers = sheet.headers.slice();
+  let rows = sheet.rows.map((row) => row.slice());
+  const next = mappings.slice();
+  const added: string[] = [];
+  const specs = [
+    { field: "status" as const, header: "Status", reason: "Status is read from the sheet. Only “to contact” can be sent." },
+    { field: "last_contacted" as const, header: "Last contacted", reason: "The date is written when an email is sent." },
+  ];
+  for (const spec of specs) {
+    if (next.some((mapping) => mapping.field === spec.field)) continue;
+    let name = spec.header;
+    let count = 2;
+    while (headers.includes(name)) {
+      name = `${spec.header} (${count})`;
+      count += 1;
+    }
+    headers.push(name);
+    rows = rows.map((row) => [...row, ""]);
+    next.push({
+      column: name,
+      field: spec.field,
+      customKey: slugify(name),
+      confidence: 1,
+      ambiguous: false,
+      manual: true,
+      reason: spec.reason,
+      samples: [],
+    });
+    added.push(name);
+  }
+  return { headers, rows, mappings: next, added };
 }
 
 export function extractTable(values: string[][]): { headers: string[]; rows: string[][]; headerRow: number } {

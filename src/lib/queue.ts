@@ -1,3 +1,4 @@
+import { isToContact } from "./mapping.ts";
 import type {
   Campaign,
   ErrorClass,
@@ -62,6 +63,7 @@ export function canApprove(prospect: PreparedProspect, settings: Settings, block
     return { ok: false, reason: "Unverified addresses are excluded until you include them in Settings." };
   }
   if (prospect.send === "sent") return { ok: false, reason: "This message was already sent." };
+  if (!isToContact(prospect.fields.status)) return { ok: false, reason: "Only rows marked to contact can be sent." };
   return { ok: true, reason: "" };
 }
 

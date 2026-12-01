@@ -35,7 +35,7 @@ The extension uses `chrome.identity` and a Chrome extension OAuth client. There 
 
 Scopes:
 
-- `spreadsheets` reads the tab you choose and writes the Status column.
+- `spreadsheets` reads the tab you choose and writes Status and Last contacted when an email is sent.
 - `drive.metadata.readonly` lists spreadsheet names, not file contents.
 - `gmail.send` sends as the signed-in user.
 - `gmail.metadata` checks Sent for a message id. It does not read the inbox.
@@ -55,7 +55,9 @@ Invalid addresses are never queued. Unverified addresses wait for an explicit se
 
 ## Templates
 
-Gmail's saved Templates feature has no API. Gmail stores them as drafts. The template step can copy a draft into Outreach. The original draft stays in Gmail. Each template has a subject and message for four conditions: first name, last name only, company, and no name. A single word in a full-name column is treated as a first name. A surname-only column has to be mapped to Contact last name. No model rewrites a message while sending.
+Gmail's saved Templates feature has no API. Gmail stores them as drafts. The template step can copy a draft into the one Outreach template. The original draft stays in Gmail. The same subject and message are used for every row. The greeting fills in from the contact: a first name, a last name, a company, or a plain "Hi,". A single word in a full-name column is treated as a first name. A surname-only column has to be mapped to Contact last name. No model rewrites a message while sending.
+
+Only rows whose status is "to contact" can be approved or sent. When Gmail accepts a message, that cell becomes "sent" and Last contacted is set to the date. Approving a row does not change the sheet. An App Store URL such as `name/id6754189283` becomes an App Store Tracker link at `https://www.appstoretracker.com/app/name-6754189283`.
 
 The default copy follows the maintained MobileGems templates. The archive of previously sent mail is not stored in this repo and is not used as training data.
 

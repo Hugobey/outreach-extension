@@ -11,6 +11,7 @@ export const FIELD_IDS = [
   "industry",
   "country",
   "status",
+  "last_contacted",
 ] as const;
 
 export type CanonicalField = (typeof FIELD_IDS)[number];
@@ -74,6 +75,7 @@ export type PreparedProspect = {
   errorClass: ErrorClass;
   warnings: string[];
   statusA1?: string;
+  lastContactedA1?: string;
 };
 
 export type CampaignMode = "sample" | "live";
@@ -229,6 +231,7 @@ export const FIELD_LABELS: Record<MappingField, string> = {
   industry: "Industry",
   country: "Country",
   status: "Outreach status",
+  last_contacted: "Last contacted",
   custom: "Custom field",
   ignore: "Don't import",
 };

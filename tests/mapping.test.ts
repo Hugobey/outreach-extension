@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fieldsFromRow, prospectStatusA1, writeLocalStatus } from "../src/lib/campaign.ts";
-import { applySavedMapping, assignField, emailGate, extractTable, findSavedMapping, suggestMappings } from "../src/lib/mapping.ts";
+import { appStoreTrackerLink, applySavedMapping, assignField, emailGate, extractTable, findSavedMapping, isToContact, normalizeEmail, suggestMappings, withTrackedColumns } from "../src/lib/mapping.ts";
 import { AWKWARD_SAMPLE, STANDARD_SAMPLE } from "../src/lib/sample.ts";
 import type { SavedMapping } from "../src/lib/types.ts";
 
@@ -130,10 +130,53 @@ test("addresses the status cell under the real header row and writes only that r
   };
   assert.equal(
     prospectStatusA1({ headers: sheet.headers, mappings: [status], sheetTitle: "O'Brien", headerRow: 2, rowIndex: 1 }),
-    "'O''Brien'!G4",
+    "'O''Brien'!H4",
   );
   const next = writeLocalStatus(sheet, [status], 2, "Approved");
   assert.equal(next.rows[1]?.at(-1), "Approved");
   assert.equal(next.rows[0]?.at(-1), "Keep");
   assert.equal(next.rows[2]?.at(-1), "Keep");
+});
+
+test("normalizes a display-name email and recognizes to-contact status", () => {
+  assert.equal(normalizeEmail("Maya Ellison <Maya@Northstar.Example>"), "maya@northstar.example");
+  assert.equal(normalizeEmail("  MAYA@NORTHSTAR.EXAMPLE "), "maya@northstar.example");
+  assert.equal(isToContact("To Contact"), true);
+  assert.equal(isToContact("à contacter"), true);
+  assert.equal(isToContact("a_contacter"), true);
+  assert.equal(isToContact("sent"), false);
+  assert.equal(isToContact(""), false);
+  const mappings = suggestMappings(["Email", "Status"], [["Maya <maya@northstar.example>", "to contact"]]);
+  const fields = fieldsFromRow(["Email", "Status"], ["Maya <maya@northstar.example>", "to contact"], mappings);
+  assert.equal(fields.email, "maya@northstar.example");
+  assert.equal(fields.status, "to contact");
+});
+
+test("maps a last-contacted date and adds missing tracking columns without overwriting status", () => {
+  const dated = suggestMappings(
+    ["Email", "Last contacted"],
+    [["maya@northstar.example", "2026-04-02"]],
+  );
+  assert.equal(dated.find((item) => item.column === "Last contacted")?.field, "last_contacted");
+  const added = withTrackedColumns(
+    { headers: ["Email"], rows: [["maya@northstar.example"]] },
+    suggestMappings(["Email"], [["maya@northstar.example"]]),
+  );
+  assert.deepEqual(added.added, ["Status", "Last contacted"]);
+  assert.equal(added.rows[0]?.at(-2), "");
+  const kept = withTrackedColumns(
+    { headers: ["Email", "Status"], rows: [["maya@northstar.example", "to contact"]] },
+    suggestMappings(["Email", "Status"], [["maya@northstar.example", "to contact"]]),
+  );
+  assert.deepEqual(kept.added, ["Last contacted"]);
+  assert.equal(kept.rows[0]?.[1], "to contact");
+});
+
+test("turns an App Store name and id into an App Store Tracker link", () => {
+  assert.equal(
+    appStoreTrackerLink("https://apps.apple.com/us/app/northstar-focus/id6754189283?uo=4"),
+    "https://www.appstoretracker.com/app/northstar-focus-6754189283",
+  );
+  assert.equal(appStoreTrackerLink("https://apps.apple.com/app/id6754189283"), "https://www.appstoretracker.com/app/6754189283");
+  assert.equal(appStoreTrackerLink("https://play.google.com/store/apps/details?id=app.northstar"), "");
 });

@@ -116,6 +116,9 @@ The listing I have on file is {{app_store_url}}.
 The listing I have on file is {{play_store_url}}.
 {{/if}}
 {{/unless}}
+{{#if appstoretracker_url}}
+The App Store Tracker page is {{appstoretracker_url}}.
+{{/if}}
 
 {{#if intro}}
 {{intro}}

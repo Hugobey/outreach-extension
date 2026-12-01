@@ -11,10 +11,10 @@ import type { PreparedProspect, QueueSnapshot } from "../src/lib/types.ts";
 const NOW = Date.parse("2026-04-02T12:00:00.000Z");
 
 function prospect(patch: Partial<PreparedProspect>): PreparedProspect {
+  const { fields, ...rest } = patch;
   return {
     id: "row-1",
     rowIndex: 1,
-    fields: {},
     to: "maya@northstar.example",
     subject: "Hello",
     body: "Hi Maya,\n\nIf you would rather I not write again, reply and I will remove you.",
@@ -30,7 +30,8 @@ function prospect(patch: Partial<PreparedProspect>): PreparedProspect {
     error: "",
     errorClass: "",
     warnings: [],
-    ...patch,
+    ...rest,
+    fields: { status: "to contact", ...fields },
   };
 }
 
@@ -70,6 +71,18 @@ test("a second start does not queue the same prospect twice", () => {
   const again = reduceQueue(started, { type: "start", now: NOW + 10 });
   assert.equal(again, started);
   assert.equal(again.campaign?.prospects.filter((item) => item.send === "queued").length, 1);
+});
+
+test("a row that is not marked to contact is not queued", () => {
+  const state = snapshot([
+    prospect({ id: "ready" }),
+    prospect({ id: "already", fields: { status: "sent" } }),
+    prospect({ id: "blank", fields: { status: "" } }),
+    prospect({ id: "replied", fields: { status: "Replied" } }),
+  ]);
+  const started = reduceQueue(state, { type: "start", now: NOW });
+  const queued = started.campaign?.prospects.filter((item) => item.send === "queued").map((item) => item.id);
+  assert.deepEqual(queued, ["ready"]);
 });
 
 test("invalid, suppressed, and unverified addresses stay out of a valid-only queue", () => {

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { clientIdProblem, extensionChrome, getAuthToken, oauthClientId, sendCommand } from "../lib/auth.ts";
-import { buildProspect, outreachLabel, writeLocalStatus } from "../lib/campaign.ts";
+import { buildProspect, sheetDate, writeLocalColumn } from "../lib/campaign.ts";
 import {
   addSheetColumn,
   gmailAddress,
@@ -10,11 +10,10 @@ import {
   listTemplateDrafts,
   readDraft,
   readGrid,
-  writeSheetCells,
   type GmailDraftSummary,
   type SpreadsheetFile,
 } from "../lib/google.ts";
-import { applySavedMapping, assignField, emailGate, extractTable, findSavedMapping, suggestMappings } from "../lib/mapping.ts";
+import { applySavedMapping, assignField, emailGate, extractTable, findSavedMapping, isToContact, normalizeEmail, suggestMappings, withTrackedColumns } from "../lib/mapping.ts";
 import { planSend, reduceQueue, summarize, type QueueEvent } from "../lib/queue.ts";
 import { SAMPLE_OPT_OUT, AWKWARD_SAMPLE, STANDARD_SAMPLE } from "../lib/sample.ts";
 import { loadState, saveState, STORAGE_KEY } from "../lib/storage.ts";
@@ -40,7 +39,7 @@ type StoreValue = {
   sheetTabs: (spreadsheetId: string) => Promise<{ title: string; tabs: { title: string; sheetId: number }[] }>;
   importSheet: (spreadsheetId: string, spreadsheetTitle: string, sheetTitle: string) => Promise<void>;
   setMapping: (column: string, field: MappingField) => void;
-  createStatusColumn: () => Promise<void>;
+  ensureTrackedColumns: () => Promise<void>;
   saveMappingPreset: () => void;
   chooseTemplate: (id: string) => void;
   updateTemplate: (template: Template) => void;
@@ -98,7 +97,7 @@ async function buildCampaign(input: {
     const row = input.sheet.rows[index] ?? [];
     const emailColumn = input.mappings.find((mapping) => mapping.field === "email");
     const emailIndex = emailColumn ? input.sheet.headers.indexOf(emailColumn.column) : -1;
-    const email = emailIndex >= 0 ? (row[emailIndex] ?? "").trim() : "";
+    const email = normalizeEmail(emailIndex >= 0 ? (row[emailIndex] ?? "") : "");
     const domain = email.slice(email.lastIndexOf("@") + 1).toLowerCase();
     let validation = await validateEmail(email, async (name) => {
       const cached = cache.get(name);
@@ -138,14 +137,6 @@ async function buildCampaign(input: {
   };
 }
 
-function nextStatusHeader(headers: string[]): string {
-  const base = "Status";
-  if (!headers.includes(base)) return base;
-  let count = 2;
-  while (headers.includes(`${base} (${count})`)) count += 1;
-  return `${base} (${count})`;
-}
-
 function explainGoogle(error: unknown): string {
   if (error instanceof GoogleApiError && (error.status === 401 || error.status === 403)) {
     return "Google refused this request. Reload the extension and connect again so Sheets editing and draft import are granted. Keep the consent screen in Testing.";
@@ -153,11 +144,13 @@ function explainGoogle(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong.";
 }
 
-function withLocalStatuses(current: PersistedState, entries: { rowIndex: number; label: string }[]): PersistedState {
-  if (!current.sheet || current.sheet.mode === "live" || !entries.length) return current;
-  let sheet = current.sheet;
-  for (const entry of entries) sheet = writeLocalStatus(sheet, current.mappings, entry.rowIndex, entry.label);
-  return { ...current, sheet };
+function trackedSheet(sheet: SheetData, mappings: Mapping[]): { sheet: SheetData; mappings: Mapping[]; added: string[] } {
+  const tracked = withTrackedColumns(sheet, mappings);
+  return {
+    sheet: { ...sheet, headers: tracked.headers, rows: tracked.rows },
+    mappings: tracked.mappings,
+    added: tracked.added,
+  };
 }
 
 export function OutreachProvider({ children }: { children: ReactNode }) {
@@ -172,12 +165,12 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
     void loadState().then((loaded) => {
       const params = new URLSearchParams(location.search);
       if (import.meta.env.DEV && params.get("demo") === "sample" && !loaded.sheet) {
-        const sheet = STANDARD_SAMPLE;
-        const mappings = suggestMappings(sheet.headers, sheet.rows);
+        const source = STANDARD_SAMPLE;
+        const tracked = trackedSheet(source, suggestMappings(source.headers, source.rows));
         setState({
           ...loaded,
-          sheet,
-          mappings,
+          sheet: tracked.sheet,
+          mappings: tracked.mappings,
           step: "map",
           suppression: loaded.suppression.some((entry) => entry.email === SAMPLE_OPT_OUT)
             ? loaded.suppression
@@ -220,22 +213,6 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
       });
     };
     const fail = (error: unknown) => setNotice({ tone: "error", text: error instanceof Error ? error.message : "Something went wrong." });
-    const pushSheetStatus = (entries: { statusA1?: string; label: string }[]) => {
-      const current = stateRef.current;
-      const spreadsheetId = current?.campaign?.spreadsheetId;
-      if (!current?.sheet || current.sheet.mode !== "live" || !spreadsheetId) return;
-      const cells = entries.flatMap((entry) => (entry.statusA1 ? [{ range: entry.statusA1, value: entry.label }] : []));
-      if (!cells.length) return;
-      void (async () => {
-        try {
-          const token = await getAuthToken(false);
-          await writeSheetCells(token, spreadsheetId, cells);
-        } catch (error) {
-          setNotice({ tone: "warn", text: `The review was saved here, but the sheet status was not. ${explainGoogle(error)}` });
-        }
-      })();
-    };
-
     return {
       ready: true,
       state,
@@ -267,14 +244,15 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
         setNotice({ tone: "info", text: "Disconnected on this device. Google may still list the extension as authorized." });
       },
       useSample(kind) {
-        const sheet = kind === "awkward" ? AWKWARD_SAMPLE : STANDARD_SAMPLE;
-        let mappings = suggestMappings(sheet.headers, sheet.rows);
-        const saved = findSavedMapping(state.savedMappings, sheet.headers);
+        const source = kind === "awkward" ? AWKWARD_SAMPLE : STANDARD_SAMPLE;
+        let mappings = suggestMappings(source.headers, source.rows);
+        const saved = findSavedMapping(state.savedMappings, source.headers);
         if (saved) mappings = applySavedMapping(mappings, saved);
+        const tracked = trackedSheet(source, mappings);
         const suppression = state.suppression.some((entry) => entry.email === SAMPLE_OPT_OUT)
           ? state.suppression
           : [...state.suppression, { email: SAMPLE_OPT_OUT, reason: "Sample opt-out", addedAt: new Date().toISOString().slice(0, 10) }];
-        update({ sheet, mappings, suppression, step: "map", campaign: null });
+        update({ sheet: tracked.sheet, mappings: tracked.mappings, suppression, step: "map", campaign: null });
         setNotice({
           tone: "info",
           text: saved ? `Applied your saved mapping “${saved.name}”.` : "Sample prospects loaded. Nothing is fetched from Google.",
@@ -307,11 +285,24 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
             mode: "live",
             headerRow: table.headerRow,
           };
-          update({ sheet, mappings, step: "map", campaign: null });
+          const tracked = trackedSheet(sheet, mappings);
+          let columnNote = "";
+          if (tracked.added.length) {
+            try {
+              const start = sheet.headers.length;
+              for (let index = 0; index < tracked.added.length; index += 1) {
+                await addSheetColumn(token, spreadsheetId, sheetTitle, table.headerRow, start + index, tracked.added[index]);
+              }
+              columnNote = ` Added ${tracked.added.join(" and ")}.`;
+            } catch (error) {
+              columnNote = ` Could not add ${tracked.added.join(" and ")}. ${explainGoogle(error)}`;
+            }
+          }
+          update({ sheet: tracked.sheet, mappings: tracked.mappings, step: "map", campaign: null });
           const cap = table.rows.length >= 1000 ? " Stopped at 1,000 prospects." : "";
           setNotice({
-            tone: "info",
-            text: saved ? `Applied your saved mapping “${saved.name}”.${cap}` : `Imported ${table.rows.length} prospects.${cap}`,
+            tone: columnNote.startsWith(" Could not") ? "warn" : "info",
+            text: `${saved ? `Applied your saved mapping “${saved.name}”.` : `Imported ${table.rows.length} prospects.`}${cap}${columnNote}`,
           });
         } catch (error) {
           fail(error);
@@ -322,59 +313,26 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
       setMapping(column, field) {
         update({ mappings: assignField(state.mappings, column, field) });
       },
-      async createStatusColumn() {
+      async ensureTrackedColumns() {
         const current = stateRef.current;
         if (!current?.sheet) return;
-        if (current.mappings.some((mapping) => mapping.field === "status")) {
-          setNotice({ tone: "info", text: "Outreach status is already mapped." });
-          return;
-        }
-        const header = nextStatusHeader(current.sheet.headers);
+        const tracked = trackedSheet(current.sheet, current.mappings);
+        if (!tracked.added.length) return;
         if (current.sheet.mode === "live") {
-          setBusy("Adding a Status column…");
+          setBusy("Updating the sheet…");
           try {
             const token = await getAuthToken(false);
-            await addSheetColumn(token, current.sheet.spreadsheetId, current.sheet.sheetTitle, current.sheet.headerRow ?? 0, current.sheet.headers.length, header);
+            const start = current.sheet.headers.length;
+            for (let index = 0; index < tracked.added.length; index += 1) {
+              await addSheetColumn(token, current.sheet.spreadsheetId, current.sheet.sheetTitle, current.sheet.headerRow ?? 0, start + index, tracked.added[index]);
+            }
           } catch (error) {
             setNotice({ tone: "error", text: explainGoogle(error) });
-            return;
           } finally {
             setBusy("");
           }
         }
-        const latest = stateRef.current;
-        if (!latest?.sheet) return;
-        if (latest.mappings.some((mapping) => mapping.field === "status")) {
-          setNotice({ tone: "info", text: "Outreach status is already mapped." });
-          return;
-        }
-        update({
-          sheet: {
-            ...latest.sheet,
-            headers: [...latest.sheet.headers, header],
-            rows: latest.sheet.rows.map((row) => [...row, ""]),
-          },
-          mappings: [
-            ...latest.mappings,
-            {
-              column: header,
-              field: "status",
-              customKey: "status",
-              confidence: 1,
-              ambiguous: false,
-              manual: true,
-              reason: "Added for outreach status. Existing cells were left unchanged.",
-              samples: [],
-            },
-          ],
-        });
-        setNotice({
-          tone: "info",
-          text:
-            latest.sheet.mode === "live"
-              ? `Added “${header}” to ${latest.sheet.sheetTitle}. Cells stay blank until you approve, skip, or send.`
-              : `Added “${header}” on this sample sheet. Nothing was sent to Google.`,
-        });
+        update({ sheet: tracked.sheet, mappings: tracked.mappings });
       },
       saveMappingPreset() {
         if (!state.sheet) return;
@@ -417,18 +375,20 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
           const token = await getAuthToken(false);
           const message = await readDraft(token, id);
           if (!message.subject && !message.body) throw new Error("That draft has no subject or message.");
-          const template = withVariants({
-            id: crypto.randomUUID(),
-            name: (message.subject || "Imported draft").slice(0, 80),
-            subject: message.subject || "A note about {{app_label}}",
-            body: message.body,
-          });
           const current = stateRef.current;
           if (!current) return;
-          update({ templates: [...current.templates, template], templateId: template.id });
+          const existing = current.templates.find((item) => item.id === current.templateId) ?? current.templates[0];
+          const template = {
+            id: existing?.id ?? crypto.randomUUID(),
+            name: (message.subject || existing?.name || "Template").slice(0, 80),
+            subject: message.subject || existing?.subject || "",
+            body: message.body,
+          };
+          const templates = existing ? current.templates.map((item) => (item.id === existing.id ? template : item)) : [template];
+          update({ templates, templateId: template.id });
           setNotice({
             tone: "info",
-            text: "Draft copied into a template. All four name conditions start with this text. The Gmail draft was not changed.",
+            text: "Draft copied into the template. The greeting still adapts to each contact. The Gmail draft was not changed.",
           });
         } catch (error) {
           setNotice({ tone: "error", text: explainGoogle(error) });
@@ -538,25 +498,21 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
             return "Unverified addresses stay out until you include them in Settings.";
           }
           void allowed;
+          if (!isToContact(prospect.fields.status)) return "Only rows marked to contact can be approved.";
         }
-        const label = outreachLabel({ send: prospect.send === "sent" ? prospect.send : "idle", review });
-        update((current) => {
-          const next: PersistedState = {
-            ...current,
-            campaign: current.campaign
-              ? {
-                  ...current.campaign,
-                  prospects: current.campaign.prospects.map((item) =>
-                    item.id === id
-                      ? { ...item, review, subject: edits?.subject ?? item.subject, body: edits?.body ?? item.body, edited: edits ? true : item.edited, send: item.send === "sent" ? item.send : "idle" }
-                      : item,
-                  ),
-                }
-              : current.campaign,
-          };
-          return withLocalStatuses(next, [{ rowIndex: prospect.rowIndex, label }]);
-        });
-        pushSheetStatus([{ statusA1: prospect.statusA1, label }]);
+        update((current) => ({
+          ...current,
+          campaign: current.campaign
+            ? {
+                ...current.campaign,
+                prospects: current.campaign.prospects.map((item) =>
+                  item.id === id
+                    ? { ...item, review, subject: edits?.subject ?? item.subject, body: edits?.body ?? item.body, edited: edits ? true : item.edited, send: item.send === "sent" ? item.send : "idle" }
+                    : item,
+                ),
+              }
+            : current.campaign,
+        }));
         return "";
       },
       approveMany(ids) {
@@ -568,7 +524,7 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
         for (const prospect of current.campaign.prospects) {
           if (!chosen.has(prospect.id) || prospect.review === "approved") continue;
           const unverifiedBlocked = prospect.validation.status === "unverified" && current.settings.validationMode !== "include_unverified";
-          if (prospect.validation.status === "invalid" || prospect.suppressed || unverifiedBlocked || prospect.send === "sent") {
+          if (prospect.validation.status === "invalid" || prospect.suppressed || unverifiedBlocked || prospect.send === "sent" || !isToContact(prospect.fields.status)) {
             blocked += 1;
             continue;
           }
@@ -580,9 +536,8 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
           const prospects = latest.campaign.prospects.map((prospect) =>
             approvedIds.has(prospect.id) ? { ...prospect, review: "approved" as const, send: prospect.send === "failed" ? prospect.send : "idle" as const } : prospect,
           );
-          return withLocalStatuses({ ...latest, campaign: { ...latest.campaign, prospects } }, entries);
+          return { ...latest, campaign: { ...latest.campaign, prospects } };
         });
-        pushSheetStatus(entries);
         const approved = entries.length;
         return approved ? `Approved ${approved}.${blocked ? ` ${blocked} stayed blocked.` : ""}` : "None of the selected prospects can be approved.";
       },
@@ -629,7 +584,11 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
               snapshot = reduceQueue(snapshot, { type: "sent", id: sending.id, gmailId: "sample", now: Date.now(), random: () => 0, simulated: true });
               snapshot = { ...snapshot, queue: { ...snapshot.queue, nextSendAt: Date.now() + 700 } };
               const sent = snapshot.campaign?.prospects.find((prospect) => prospect.id === sending.id);
-              if (sent && sheet) sheet = writeLocalStatus(sheet, current.mappings, sent.rowIndex, outreachLabel(sent));
+              if (sent && sheet) {
+                const date = sheetDate();
+                sheet = writeLocalColumn(sheet, current.mappings, "status", sent.rowIndex, "sent");
+                sheet = writeLocalColumn(sheet, current.mappings, "last_contacted", sent.rowIndex, date);
+              }
             }
             if (!snapshot.campaign) break;
             update(sheet ? { campaign: snapshot.campaign, queue: snapshot.queue, sheet } : { campaign: snapshot.campaign, queue: snapshot.queue });

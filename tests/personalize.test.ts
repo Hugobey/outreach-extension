@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { appStoreTrackerLink } from "../src/lib/mapping.ts";
 import { personalizeMessage } from "../src/lib/personalize.ts";
 import { LOCKED_RULES, withVariants } from "../src/lib/style.ts";
 import type { Rule, Template } from "../src/lib/types.ts";
@@ -151,6 +152,30 @@ test("a disabled condition falls back to the base template", () => {
   const message = personalizeMessage(subject, template.body, { full_name: "Maya Ellison", company_name: "Northstar" }, LOCKED_RULES, variants);
   assert.match(message.body, /^Hi Maya,/);
   assert.doesNotMatch(message.body, /SHOULD NOT APPEAR/);
+});
+
+test("one template greets a first name, a last name, a company, and no name", () => {
+  const body = "Hi {{first_name}},\n\nI saw {{app_label}}.";
+  const person = personalizeMessage(subject, body, { full_name: "Maya Ellison", company_name: "Northstar Lab", app_name: "Focus" }, LOCKED_RULES);
+  assert.match(person.body, /^Hi Maya,/);
+  const last = personalizeMessage(subject, body, { last_name: "Ellison", company_name: "Northstar Lab" }, LOCKED_RULES);
+  assert.match(last.body, /^Hi Ellison,/);
+  const company = personalizeMessage(subject, "Hello there,\n\nI saw {{app_label}}.", { full_name: "Northstar Lab", company_name: "Northstar Lab", app_name: "Focus" }, LOCKED_RULES);
+  assert.match(company.body, /^Hi Northstar Lab team,/);
+  const none = personalizeMessage(subject, "I saw {{app_label}}.", { company_name: "Kindred", app_name: "Kindred" }, LOCKED_RULES);
+  assert.match(none.body, /^Hi,\n\nI saw Kindred/);
+});
+
+test("adds an App Store Tracker link for each app", () => {
+  const url = "https://apps.apple.com/us/app/northstar-focus/id6754189283";
+  const message = personalizeMessage("Hello", "I saw {{app_label}}.\n\nBest,\nHugo", {
+    app_name: "Northstar Focus",
+    app_store_url: url,
+  }, LOCKED_RULES);
+  assert.equal(message.context.appstoretracker_url, appStoreTrackerLink(url));
+  assert.match(message.body, /App Store Tracker: https:\/\/www\.appstoretracker\.com\/app\/northstar-focus-6754189283\n\nBest,/);
+  const again = personalizeMessage("Hello", "See {{appstoretracker_url}}.", { app_store_url: url, company_name: "Northstar Lab" }, LOCKED_RULES);
+  assert.equal(again.body.match(/appstoretracker\.com/g)?.length, 1);
 });
 
 test("an imported draft without a greeting token stays as written for every condition", () => {

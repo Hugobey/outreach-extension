@@ -1,9 +1,8 @@
 import { statusRange } from "./google.ts";
-import { isAppStoreUrl, isPlayStoreUrl } from "./mapping.ts";
+import { isAppStoreUrl, isPlayStoreUrl, normalizeEmail } from "./mapping.ts";
 import { messageHeaderId } from "./mime.ts";
 import { personalizeMessage } from "./personalize.ts";
-import { withVariants } from "./style.ts";
-import type { Mapping, PreparedProspect, ReviewStatus, Rule, SendStatus, Settings, SheetData, Template, Validation } from "./types.ts";
+import type { Mapping, MappingField, PreparedProspect, ReviewStatus, Rule, SendStatus, Settings, SheetData, Template, Validation } from "./types.ts";
 
 export function fieldsFromRow(headers: string[], row: string[], mappings: Mapping[]): Record<string, string> {
   const fields: Record<string, string> = {};
@@ -13,6 +12,10 @@ export function fieldsFromRow(headers: string[], row: string[], mappings: Mappin
     const value = index >= 0 ? (row[index] ?? "").trim() : "";
     if (mapping.field === "custom") {
       fields[mapping.customKey] = value;
+      continue;
+    }
+    if (mapping.field === "email") {
+      fields.email = normalizeEmail(value);
       continue;
     }
     if (isPlayStoreUrl(value)) {
@@ -28,6 +31,21 @@ export function fieldsFromRow(headers: string[], row: string[], mappings: Mappin
   return fields;
 }
 
+export function prospectCellA1(input: {
+  field: MappingField;
+  headers: string[];
+  mappings: Mapping[];
+  sheetTitle: string;
+  headerRow: number;
+  rowIndex: number;
+}): string | undefined {
+  const column = input.mappings.find((mapping) => mapping.field === input.field);
+  if (!column) return undefined;
+  const columnIndex = input.headers.indexOf(column.column);
+  if (columnIndex < 0) return undefined;
+  return statusRange(input.sheetTitle, input.headerRow, columnIndex, input.rowIndex);
+}
+
 export function prospectStatusA1(input: {
   headers: string[];
   mappings: Mapping[];
@@ -35,11 +53,13 @@ export function prospectStatusA1(input: {
   headerRow: number;
   rowIndex: number;
 }): string | undefined {
-  const status = input.mappings.find((mapping) => mapping.field === "status");
-  if (!status) return undefined;
-  const columnIndex = input.headers.indexOf(status.column);
-  if (columnIndex < 0) return undefined;
-  return statusRange(input.sheetTitle, input.headerRow, columnIndex, input.rowIndex);
+  return prospectCellA1({ ...input, field: "status" });
+}
+
+export function sheetDate(now = new Date()): string {
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
 }
 
 export function outreachLabel(prospect: { send: SendStatus; review: ReviewStatus }): string {
@@ -53,8 +73,8 @@ export function outreachLabel(prospect: { send: SendStatus; review: ReviewStatus
   return "Pending review";
 }
 
-export function writeLocalStatus(sheet: SheetData, mappings: Mapping[], rowIndex: number, label: string): SheetData {
-  const status = mappings.find((mapping) => mapping.field === "status");
+export function writeLocalColumn(sheet: SheetData, mappings: Mapping[], field: MappingField, rowIndex: number, label: string): SheetData {
+  const status = mappings.find((mapping) => mapping.field === field);
   if (!status) return sheet;
   const columnIndex = sheet.headers.indexOf(status.column);
   const index = rowIndex - 1;
@@ -67,6 +87,10 @@ export function writeLocalStatus(sheet: SheetData, mappings: Mapping[], rowIndex
     return next;
   });
   return { ...sheet, rows };
+}
+
+export function writeLocalStatus(sheet: SheetData, mappings: Mapping[], rowIndex: number, label: string): SheetData {
+  return writeLocalColumn(sheet, mappings, "status", rowIndex, label);
 }
 
 export function buildProspect(input: {
@@ -85,8 +109,7 @@ export function buildProspect(input: {
 }): PreparedProspect {
   const raw = fieldsFromRow(input.headers, input.row, input.mappings);
   raw.sender_name = input.settings.senderName.trim();
-  const template = withVariants(input.template);
-  const rendered = personalizeMessage(input.template.subject, input.template.body, raw, input.rules, template.variants);
+  const rendered = personalizeMessage(input.template.subject, input.template.body, raw, input.rules);
   const id = `row-${input.rowIndex}`;
   const warnings: string[] = [];
   if (!raw.sender_name) warnings.push("The sign-off has no name yet.");
@@ -112,6 +135,14 @@ export function buildProspect(input: {
     errorClass: "",
     warnings,
     statusA1: prospectStatusA1({
+      headers: input.headers,
+      mappings: input.mappings,
+      sheetTitle: input.sheetTitle,
+      headerRow: input.headerRow,
+      rowIndex: input.rowIndex,
+    }),
+    lastContactedA1: prospectCellA1({
+      field: "last_contacted",
       headers: input.headers,
       mappings: input.mappings,
       sheetTitle: input.sheetTitle,
