@@ -1,4 +1,4 @@
-import { htmlToText, stripPasteJunk } from "./google.ts";
+import { htmlToText, stripCaretBreaks, stripPasteJunk } from "./google.ts";
 import { looksLikeHtml } from "./signature.ts";
 
 export function base64UrlUtf8(value: string): string {
@@ -40,10 +40,16 @@ function escapeHtml(value: string): string {
 }
 
 function plainToHtml(value: string): string {
-  return value
-    .split(/\n{2,}/)
-    .map((block) => `<p>${escapeHtml(block).replace(/\n/g, "<br>")}</p>`)
-    .join("");
+  return value.split("\n").map((line) => (line ? escapeHtml(line) : "")).join("<br>");
+}
+
+function tightenMailHtml(html: string): string {
+  return stripCaretBreaks(html).replace(/<\s*(div|p)\b([^>]*)>/gi, (_match, tag: string, attrs: string) => {
+    const spacing = "margin:0;padding:0";
+    if (/style\s*=\s*"/i.test(attrs)) return `<${tag}${attrs.replace(/style\s*=\s*"/i, `style="${spacing};`)}>`;
+    if (/style\s*=\s*'/i.test(attrs)) return `<${tag}${attrs.replace(/style\s*=\s*'/i, `style='${spacing};`)}>`;
+    return `<${tag}${attrs} style="${spacing}">`;
+  });
 }
 
 export function buildRawMessage(input: {
@@ -76,8 +82,9 @@ export function buildRawMessage(input: {
 
   const boundary = `mg_${input.messageId.replace(/[^a-z0-9]/gi, "").slice(0, 24) || "mail"}`;
   const plainBody = looksLikeHtml(body) ? htmlToText(body) : body;
-  const htmlBody = looksLikeHtml(body) ? body : plainToHtml(body);
-  const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#222222">${htmlBody}${signature ? `<div>${signature}</div>` : ""}</div>`;
+  const htmlBody = tightenMailHtml(looksLikeHtml(body) ? body : plainToHtml(body));
+  const signatureHtml = signature ? tightenMailHtml(signature) : "";
+  const html = `<div style="margin:0;padding:0;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#222222">${htmlBody}${signatureHtml ? `<br><br>${signatureHtml}` : ""}</div>`;
   const plain = signature ? `${plainBody}\n\n${htmlToText(signature)}`.trim() : plainBody;
   return base64UrlUtf8(
     [

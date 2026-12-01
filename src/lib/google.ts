@@ -201,8 +201,18 @@ export function stripPasteJunk(value: string): string {
     .replace(/d?ata-pm-slice\s*=\s*"(?:\d+\s+\d+\s*(?:\[(?:\]|"[^"]{0,200}"\])?)?)?"?/gi, "");
 }
 
+/** A trailing break inside a line is only the editor caret. An empty line keeps its break. */
+export function stripCaretBreaks(html: string): string {
+  return html.replace(/(?:<br\s*\/?>\s*)+(<\/(?:div|p|li|h[1-6])>)/gi, (breaks, close: string, offset: number, whole: string) => {
+    const before = whole.slice(0, offset);
+    const tail = before.replace(/[\s\S]*<(?:div|p|li|h[1-6])\b[^>]*>/i, "");
+    const text = tail.replace(/<br\s*\/?>/gi, "").trim();
+    return text ? close : breaks;
+  });
+}
+
 export function htmlToText(html: string): string {
-  return stripPasteJunk(html)
+  return stripCaretBreaks(stripPasteJunk(html))
     .replace(/<style[\s\S]*?<\/style>/gi, "")
     .replace(/<script[\s\S]*?<\/script>/gi, "")
     .replace(/<br\s*\/?>/gi, "\n")

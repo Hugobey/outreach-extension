@@ -202,6 +202,8 @@ test("a gmail draft prefers plain text and decodes the subject", () => {
   const html = btoa("<p>Hi Maya,</p><p>HTML only</p>").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
   assert.match(draftText({ mimeType: "multipart/alternative", parts: [{ mimeType: "text/plain", body: { data: plain } }, { mimeType: "text/html", body: { data: html } }] }), /^Hi Maya,/);
   assert.equal(htmlToText("<p>Hello<br>there</p>"), "Hello\nthere");
+  assert.equal(htmlToText("<div>Hello<br></div><div>World<br></div>"), "Hello\nWorld");
+  assert.equal(htmlToText("<div>Hello</div><div><br></div><div>World</div>"), "Hello\n\nWorld");
   assert.equal(htmlToText('Hello ata-pm-slice="1 1 ["there'), "Hello there");
   assert.equal(htmlToText('ata-pm-slice="1 1 ["Hi Maya,'), "Hi Maya,");
   assert.equal(htmlToText('<p data-pm-slice="1 1 []">Hi Maya,</p>'), "Hi Maya,");
@@ -235,4 +237,24 @@ test("the raw message carries a stable id and does not contain a token", () => {
   assert.match(withName, /multipart\/alternative/);
   assert.match(withName, /lh3\.googleusercontent\.com\/a\/logo\.png/);
   assert.doesNotMatch(withName, /\bMoi\b/);
+  const spaced = buildRawMessage({
+    to: "maya@northstar.example",
+    subject: "A note",
+    body: "Hi Maya,\n\nHello.\nNext line.",
+    messageId: "campaign.row-1@outreach.mobilegems",
+    campaignKey: "campaign:row-1",
+    signatureHtml: "<div>Hugo<br></div>",
+  });
+  const spacedHtml = Buffer.from(spaced.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+  assert.match(spacedHtml, /Hi Maya,<br><br>Hello\.<br>Next line\./);
+  assert.doesNotMatch(spacedHtml, /<p[\s>]/i);
+  const blocks = buildRawMessage({
+    to: "maya@northstar.example",
+    subject: "A note",
+    body: "<div>Hi Maya,<br></div><div><br></div><div>Hello.<br></div>",
+    messageId: "campaign.row-1@outreach.mobilegems",
+    campaignKey: "campaign:row-1",
+  });
+  const blockHtml = Buffer.from(blocks.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+  assert.match(blockHtml, /<div style="margin:0;padding:0">Hi Maya,<\/div><div style="margin:0;padding:0"><br><\/div><div style="margin:0;padding:0">Hello\.<\/div>/);
 });
