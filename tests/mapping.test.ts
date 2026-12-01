@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fieldsFromRow, prospectStatusA1, writeLocalStatus } from "../src/lib/campaign.ts";
-import { appStoreTrackerLink, applySavedMapping, assignField, emailGate, extractTable, findSavedMapping, isToContact, normalizeEmail, suggestMappings, withTrackedColumns } from "../src/lib/mapping.ts";
+import { fieldsFromRow, prospectStatusA1, syncPreparedRows, writeLocalStatus } from "../src/lib/campaign.ts";
+import { appStoreTrackerLink, applySavedMapping, assignField, emailGate, extractTable, findSavedMapping, isToContact, keepColumnMappings, normalizeEmail, suggestMappings, withTrackedColumns } from "../src/lib/mapping.ts";
 import { AWKWARD_SAMPLE, STANDARD_SAMPLE } from "../src/lib/sample.ts";
-import type { SavedMapping } from "../src/lib/types.ts";
+import type { PreparedProspect, SavedMapping } from "../src/lib/types.ts";
 
 test("maps a conventional sheet without depending on column order", () => {
   const headers = ["Industry", "App URL", "Website", "Email", "Contact", "Company"];
@@ -185,6 +185,62 @@ test("maps an estimated MRR column and keeps the cell text", () => {
   assert.equal(shorthand[0]?.field, "estimated_mrr");
   const plain = suggestMappings(["Notes"], [["12000"]]);
   assert.notEqual(plain[0]?.field, "estimated_mrr");
+});
+
+function lead(partial: Partial<PreparedProspect> & Pick<PreparedProspect, "id" | "to" | "rowIndex">): PreparedProspect {
+  return {
+    fields: { email: partial.to, status: "to contact" },
+    subject: "Hello",
+    body: "Body",
+    edited: false,
+    validation: { status: "valid", reason: "Kept" },
+    suppressed: false,
+    review: "pending",
+    send: "idle",
+    retryable: false,
+    attempts: 0,
+    gmailMessageId: "",
+    messageHeaderId: "",
+    error: "",
+    errorClass: "",
+    warnings: [],
+    ...partial,
+  };
+}
+
+test("a sheet refresh drops deleted leads and keeps the ones that remain", () => {
+  const previous = [
+    lead({ id: "row-1", to: "maya@northstar.example", rowIndex: 1, review: "approved", edited: true, body: "Custom note" }),
+    lead({ id: "row-2", to: "gone@northstar.example", rowIndex: 2 }),
+    lead({ id: "row-3", to: "ada@pico.example", rowIndex: 3, review: "approved" }),
+  ];
+  const fresh = [
+    lead({ id: "row-1", to: "maya@northstar.example", rowIndex: 1, body: "Regenerated", fields: { email: "maya@northstar.example", status: "to contact", estimated_mrr: "<$5K" } }),
+    lead({ id: "row-2", to: "ada@pico.example", rowIndex: 2, body: "Regenerated" }),
+    lead({ id: "row-3", to: "new@lumen.example", rowIndex: 3, body: "New lead", validation: { status: "unverified", reason: "" } }),
+  ];
+  const next = syncPreparedRows(previous, fresh, "camp");
+  assert.equal(next.length, 3);
+  assert.deepEqual(next.map((item) => item.to), ["maya@northstar.example", "ada@pico.example", "new@lumen.example"]);
+  assert.equal(next[0]?.id, "row-1");
+  assert.equal(next[0]?.review, "approved");
+  assert.equal(next[0]?.body, "Custom note");
+  assert.equal(next[0]?.fields.estimated_mrr, "<$5K");
+  assert.equal(next[1]?.id, "row-3");
+  assert.equal(next[1]?.rowIndex, 2);
+  assert.equal(next[1]?.review, "approved");
+  assert.equal(next[2]?.body, "New lead");
+  assert.notEqual(next[2]?.id, "row-3");
+  assert.equal(new Set(next.map((item) => item.id)).size, 3);
+});
+
+test("a sheet refresh keeps the field chosen for an existing column", () => {
+  const existing = suggestMappings(["Email", "Contact"], [["maya@northstar.example", "Maya Ellison"]]);
+  const suggested = suggestMappings(["Email", "Contact", "App"], [["maya@northstar.example", "Maya Ellison", "Sylvi"]]);
+  const kept = keepColumnMappings(existing, suggested);
+  assert.equal(kept.find((item) => item.column === "Email")?.field, existing.find((item) => item.column === "Email")?.field);
+  assert.equal(kept.find((item) => item.column === "Contact")?.field, "full_name");
+  assert.equal(kept.find((item) => item.column === "App")?.field, "app_name");
 });
 
 test("turns an App Store name and id into an App Store Tracker link", () => {

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { clientIdProblem, extensionChrome, getAuthToken, oauthClientId, sendCommand } from "../lib/auth.ts";
-import { buildProspect, sheetDate, writeLocalColumn } from "../lib/campaign.ts";
+import { buildProspect, sheetDate, syncPreparedRows, writeLocalColumn } from "../lib/campaign.ts";
 import {
   addSheetColumn,
   gmailAddress,
@@ -13,12 +13,12 @@ import {
   type GmailDraftSummary,
   type SpreadsheetFile,
 } from "../lib/google.ts";
-import { applySavedMapping, assignField, emailGate, extractTable, findSavedMapping, isToContact, normalizeEmail, suggestMappings, withTrackedColumns } from "../lib/mapping.ts";
+import { applySavedMapping, assignField, emailGate, extractTable, findSavedMapping, isToContact, keepColumnMappings, normalizeEmail, suggestMappings, withTrackedColumns } from "../lib/mapping.ts";
 import { planSend, reduceQueue, summarize, type QueueEvent } from "../lib/queue.ts";
 import { SAMPLE_OPT_OUT, AWKWARD_SAMPLE, STANDARD_SAMPLE } from "../lib/sample.ts";
 import { loadState, saveState, STORAGE_KEY } from "../lib/storage.ts";
 import { LOCKED_RULES, withVariants } from "../lib/style.ts";
-import type { Campaign, Mapping, MappingField, PersistedState, QueueSnapshot, Rule, Settings, SheetData, StepId, Template } from "../lib/types.ts";
+import type { Campaign, Mapping, MappingField, PersistedState, PreparedProspect, QueueSnapshot, Rule, Settings, SheetData, StepId, Template } from "../lib/types.ts";
 import { sampleLookup, validateEmail } from "../lib/validate-email.ts";
 import { lookupDns } from "../lib/validate-email.ts";
 
@@ -53,6 +53,7 @@ type StoreValue = {
   addSuppression: (email: string, reason: string) => void;
   removeSuppression: (email: string) => void;
   prepare: () => Promise<void>;
+  refreshFromSheet: () => Promise<void>;
   updateProspect: (id: string, patch: { subject?: string; body?: string }) => void;
   setReview: (id: string, review: "approved" | "skipped" | "invalid" | "pending", edits?: { subject: string; body: string }) => string;
   approveMany: (ids: string[]) => string;
@@ -145,6 +146,41 @@ function explainGoogle(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong.";
 }
 
+async function fetchLiveTable(sheet: SheetData, mappings: Mapping[]): Promise<{ sheet: SheetData; mappings: Mapping[] }> {
+  const token = await getAuthToken(false);
+  const grid = await readGrid(token, sheet.spreadsheetId, sheet.sheetTitle);
+  const table = extractTable(grid);
+  if (!table.headers.length) throw new Error("That tab does not have a header row.");
+  const suggested = suggestMappings(table.headers, table.rows);
+  const next: SheetData = { ...sheet, headers: table.headers, rows: table.rows, headerRow: table.headerRow };
+  return trackedSheet(next, keepColumnMappings(mappings, suggested));
+}
+
+async function validateFreshProspects(sheet: SheetData, prospects: PreparedProspect[], knownIds: Set<string>): Promise<PreparedProspect[]> {
+  const cache = new Map<string, Awaited<ReturnType<typeof lookupDns>>>();
+  const next: PreparedProspect[] = [];
+  for (const prospect of prospects) {
+    if (knownIds.has(prospect.id)) {
+      next.push(prospect);
+      continue;
+    }
+    const email = prospect.to;
+    const domain = email.slice(email.lastIndexOf("@") + 1).toLowerCase();
+    let validation = await validateEmail(email, async (name) => {
+      const cached = cache.get(name);
+      if (cached) return cached;
+      const answer = sheet.mode === "sample" ? sampleLookup(name) : await lookupDns(name);
+      cache.set(name, answer);
+      return answer;
+    });
+    if (!domain && email) validation = { status: "invalid", reason: "The address is malformed." };
+    const warnings = prospect.warnings.filter((warning) => warning !== "This mailbox could not be verified.");
+    if (validation.status === "unverified") warnings.push("This mailbox could not be verified.");
+    next.push({ ...prospect, validation, warnings });
+  }
+  return next;
+}
+
 function trackedSheet(sheet: SheetData, mappings: Mapping[]): { sheet: SheetData; mappings: Mapping[]; added: string[] } {
   const tracked = withTrackedColumns(sheet, mappings);
   return {
@@ -160,6 +196,8 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState("");
   const remote = useRef(false);
   const stateRef = useRef<PersistedState | null>(null);
+  const refreshRef = useRef<() => Promise<void>>(async () => {});
+  const openedRef = useRef(false);
   stateRef.current = state;
 
   useEffect(() => {
@@ -425,40 +463,99 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
       removeSuppression(email) {
         update({ suppression: state.suppression.filter((entry) => entry.email !== email.toLowerCase()) });
       },
+      async refreshFromSheet() {
+        const current = stateRef.current;
+        if (!current?.sheet || current.sheet.mode !== "live") return;
+        if (current.queue.running) {
+          setNotice({ tone: "warn", text: "The queue is running. The list stays as it is until the queue stops." });
+          return;
+        }
+        setBusy("Reading the sheet…");
+        try {
+          const loaded = await fetchLiveTable(current.sheet, current.mappings);
+          const latest = stateRef.current ?? current;
+          let campaign = latest.campaign;
+          if (campaign) {
+            const template = latest.templates.find((item) => item.id === latest.templateId) ?? latest.templates[0];
+            if (!template) throw new Error("Choose a template before updating the list.");
+            const blocked = new Set(latest.suppression.map((entry) => entry.email.toLowerCase()));
+            const rules = latest.rules.length ? latest.rules : LOCKED_RULES;
+            const fresh = loaded.sheet.rows.map((row, index) => {
+              const emailColumn = loaded.mappings.find((mapping) => mapping.field === "email");
+              const emailIndex = emailColumn ? loaded.sheet.headers.indexOf(emailColumn.column) : -1;
+              const email = normalizeEmail(emailIndex >= 0 ? (row[emailIndex] ?? "") : "");
+              return buildProspect({
+                campaignId: campaign!.id,
+                rowIndex: index + 1,
+                headers: loaded.sheet.headers,
+                row,
+                mappings: loaded.mappings,
+                template,
+                rules,
+                settings: latest.settings,
+                validation: { status: "unverified", reason: "" },
+                suppressed: blocked.has(email.toLowerCase()),
+                sheetTitle: loaded.sheet.sheetTitle,
+                headerRow: loaded.sheet.headerRow ?? 0,
+              });
+            });
+            const knownIds = new Set(campaign.prospects.map((prospect) => prospect.id));
+            const merged = syncPreparedRows(campaign.prospects, fresh, campaign.id);
+            const prospects = await validateFreshProspects(loaded.sheet, merged, knownIds);
+            campaign = { ...campaign, prospects };
+          }
+          update({ sheet: loaded.sheet, mappings: loaded.mappings, campaign });
+          setNotice({ tone: "info", text: `${loaded.sheet.rows.length} leads.` });
+        } catch (error) {
+          fail(error);
+        } finally {
+          setBusy("");
+        }
+      },
       async prepare() {
-        if (!state.sheet) return;
-        const gate = emailGate(state.mappings);
+        const current = stateRef.current;
+        if (!current?.sheet) return;
+        const gate = emailGate(current.mappings);
         if (!gate.ok) {
           setNotice({ tone: "error", text: gate.message });
           return;
         }
-        const template = state.templates.find((item) => item.id === state.templateId) ?? state.templates[0];
+        const template = current.templates.find((item) => item.id === current.templateId) ?? current.templates[0];
         if (!template) return;
         setBusy("Reading your prospect database…");
         update({ step: "generate" });
         try {
+          let sheet = current.sheet;
+          let mappings = current.mappings;
+          if (sheet.mode === "live") {
+            const loaded = await fetchLiveTable(sheet, mappings);
+            sheet = loaded.sheet;
+            mappings = loaded.mappings;
+          }
           await paint();
           setBusy("Identifying prospect information…");
           await paint();
           setBusy("Checking email address formats…");
           const campaign = await buildCampaign({
-            sheet: state.sheet,
-            mappings: state.mappings,
+            sheet,
+            mappings,
             template,
-            rules: state.rules.length ? state.rules : LOCKED_RULES,
-            settings: state.settings,
-            suppression: state.suppression,
+            rules: current.rules.length ? current.rules : LOCKED_RULES,
+            settings: current.settings,
+            suppression: current.suppression,
             onProgress: (done, total) => setBusy(`Checking email address formats… ${done} of ${total}`),
           });
           setBusy("Applying personalization rules…");
           await paint();
           setBusy("Preparing email previews…");
           await paint();
-          update((current) => ({
-            ...current,
+          update((latest) => ({
+            ...latest,
+            sheet,
+            mappings,
             campaign,
             step: "review",
-            queue: { ...current.queue, running: false, paused: false, currentId: "", nextSendAt: 0, log: [] },
+            queue: { ...latest.queue, running: false, paused: false, currentId: "", nextSendAt: 0, log: [] },
           }));
           setNotice(null);
         } catch (error) {
@@ -663,6 +760,15 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
       },
     };
   }, [busy, notice, state]);
+
+  if (api) refreshRef.current = api.refreshFromSheet;
+
+  useEffect(() => {
+    if (!state || openedRef.current) return;
+    openedRef.current = true;
+    if (state.sheet?.mode !== "live" || state.queue.running) return;
+    void refreshRef.current();
+  }, [state]);
 
   if (!api) return <div className="boot">Opening Outreach…</div>;
   return <StoreContext.Provider value={api}>{children}</StoreContext.Provider>;

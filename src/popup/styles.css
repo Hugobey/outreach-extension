@@ -275,7 +275,65 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
   box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.35);
 }
 
-.detail-sheet textarea { min-height: 120px; }
+.review-screen.open-detail > .review-head,
+.review-screen.open-detail > .chips,
+.review-screen.open-detail > .actions,
+.review-screen.open-detail > .review-list {
+  display: none;
+}
+
+.review-screen.open-detail > .detail-sheet {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.review-screen.open-detail .detail-sheet .split {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.review-screen.open-detail .detail-facts {
+  flex: none;
+  max-height: 32%;
+  overflow: auto;
+}
+
+.review-screen.open-detail .email-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.review-screen.open-detail .field-message {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.review-screen.open-detail .field-message .field {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.review-screen.open-detail .detail-sheet textarea {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  resize: none;
+  overflow: auto;
+}
 
 .send-check {
   width: 16px;

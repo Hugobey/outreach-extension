@@ -4,6 +4,70 @@ import { messageHeaderId } from "./mime.ts";
 import { personalizeMessage } from "./personalize.ts";
 import type { Mapping, MappingField, PreparedProspect, ReviewStatus, Rule, SendStatus, Settings, SheetData, Template, Validation } from "./types.ts";
 
+const MATCH_FIELDS = ["full_name", "first_name", "last_name", "company_name", "app_name", "app_store_url", "website"] as const;
+
+/** Stable identity for a lead. Email wins. A row with no email falls back to the contact and app. */
+export function prospectMatchKey(prospect: { to: string; fields: Record<string, string> }): string {
+  const email = prospect.to.trim().toLowerCase();
+  if (email) return `email:${email}`;
+  const bits = MATCH_FIELDS.map((key) => (prospect.fields[key] ?? "").trim().toLowerCase());
+  return `contact:${bits.join("|")}`;
+}
+
+function indexedProspects(prospects: PreparedProspect[]): Map<string, PreparedProspect> {
+  const map = new Map<string, PreparedProspect>();
+  const seen = new Map<string, number>();
+  for (const prospect of prospects) {
+    const base = prospectMatchKey(prospect);
+    const count = (seen.get(base) ?? 0) + 1;
+    seen.set(base, count);
+    map.set(count === 1 ? base : `${base}#${count}`, prospect);
+  }
+  return map;
+}
+
+/** Keep review, edits, and send state for leads that are still on the sheet. Drop the rest. */
+export function syncPreparedRows(previous: PreparedProspect[], fresh: PreparedProspect[], campaignId: string): PreparedProspect[] {
+  const prior = indexedProspects(previous);
+  const seen = new Map<string, number>();
+  const drafted = fresh.map((item) => {
+    const base = prospectMatchKey(item);
+    const count = (seen.get(base) ?? 0) + 1;
+    seen.set(base, count);
+    const old = prior.get(count === 1 ? base : `${base}#${count}`);
+    if (!old) return { prospect: item, kept: false };
+    return {
+      kept: true,
+      prospect: {
+        ...item,
+        id: old.id,
+        edited: old.edited,
+        subject: old.edited ? old.subject : item.subject,
+        body: old.edited ? old.body : item.body,
+        validation: old.validation,
+        suppressed: old.suppressed,
+        review: old.review,
+        send: old.send,
+        retryable: old.retryable,
+        attempts: old.attempts,
+        gmailMessageId: old.gmailMessageId,
+        messageHeaderId: old.messageHeaderId,
+        error: old.error,
+        errorClass: old.errorClass,
+      },
+    };
+  });
+  const usedIds = new Set(drafted.filter((item) => item.kept).map((item) => item.prospect.id));
+  return drafted.map((item, index) => {
+    if (item.kept) return item.prospect;
+    let id = item.prospect.id;
+    if (usedIds.has(id)) id = `${item.prospect.id}-new`;
+    while (usedIds.has(id)) id = `${id}-${index + 1}`;
+    usedIds.add(id);
+    return id === item.prospect.id ? item.prospect : { ...item.prospect, id, messageHeaderId: messageHeaderId(campaignId, id) };
+  });
+}
+
 export function fieldsFromRow(headers: string[], row: string[], mappings: Mapping[]): Record<string, string> {
   const fields: Record<string, string> = {};
   for (const mapping of mappings) {

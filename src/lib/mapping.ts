@@ -381,6 +381,15 @@ export function findSavedMapping(saved: SavedMapping[], headers: string[]): Save
   return saved.find((item) => headerSignature(item.headers).join("|") === signature) ?? null;
 }
 
+/** Keep a column's chosen field when the sheet is read again. New columns use the suggestion. */
+export function keepColumnMappings(existing: Mapping[], suggested: Mapping[]): Mapping[] {
+  return suggested.map((item) => {
+    const kept = existing.find((mapping) => mapping.column === item.column);
+    if (!kept) return item;
+    return { ...kept, samples: item.samples };
+  });
+}
+
 export function applySavedMapping(mappings: Mapping[], saved: SavedMapping): Mapping[] {
   let next = mappings;
   for (const assignment of saved.assignments) {

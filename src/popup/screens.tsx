@@ -117,7 +117,7 @@ export function ImportScreen() {
 }
 
 export function MapScreen() {
-  const { state, setMapping, saveMappingPreset, ensureTrackedColumns, go, busy } = useOutreach();
+  const { state, setMapping, saveMappingPreset, ensureTrackedColumns, refreshFromSheet, go, busy } = useOutreach();
   const gate = emailGate(state.mappings);
   const status = state.mappings.find((mapping) => mapping.field === "status");
   const contacted = state.mappings.find((mapping) => mapping.field === "last_contacted");
@@ -128,7 +128,8 @@ export function MapScreen() {
   return (
     <section className="stack">
       <h1>Map the columns</h1>
-      <p className="lede">{state.sheet?.title} · {state.sheet?.sheetTitle} · {state.sheet?.rows.length ?? 0} prospects</p>
+      <p className="lede">{state.sheet?.title} · {state.sheet?.sheetTitle} · {state.sheet?.rows.length ?? 0} leads</p>
+      {state.sheet?.mode === "live" && <Quiet data-action="refresh-sheet" disabled={Boolean(busy)} onClick={() => void refreshFromSheet()}>{busy || "Update from sheet"}</Quiet>}
       <p className="lede">Only a status of “to contact” can be sent. After a send, that cell becomes “sent” and Last contacted gets the date.</p>
       {status ? <p className="lede">Status column: {status.column}.</p> : <p className="lede">Status is not mapped yet. Continue adds it.</p>}
       {contacted ? <p className="lede">Last contacted column: {contacted.column}.</p> : <p className="lede">Last contacted is not mapped yet. Continue adds it.</p>}
@@ -296,7 +297,7 @@ function PenIcon() {
 }
 
 export function ReviewScreen() {
-  const { state, updateProspect, setReview, approveMany, holdMany, go } = useOutreach();
+  const { state, updateProspect, setReview, approveMany, holdMany, refreshFromSheet, go, busy } = useOutreach();
   const prospects = state.campaign?.prospects ?? [];
   const [statusFilter, setStatusFilter] = useState("all");
   const [openId, setOpenId] = useState("");
@@ -354,9 +355,10 @@ export function ReviewScreen() {
   const willSendCount = prospects.filter((item) => item.review === "approved" && isToContact(item.fields.status) && item.send !== "sent").length;
 
   return (
-    <section className="review-screen">
+    <section className={`review-screen${openRow ? " open-detail" : ""}`}>
       <div className="review-head">
         <p className="count" data-count="reviewed">{willSendCount} marked to send</p>
+        <p className="count" data-count="leads">{prospects.length} leads</p>
         <p className="count">{visible.length} shown</p>
       </div>
       <div className="chips" role="group" aria-label="Filter by status">
@@ -370,6 +372,7 @@ export function ReviewScreen() {
       <div className="actions">
         <Quiet data-action="mark-shown" onClick={() => setMessage(approveMany(shownIds))}>Mark shown to send</Quiet>
         <Quiet data-action="clear-shown" onClick={() => setMessage(holdMany(shownIds))}>Clear shown</Quiet>
+        {state.sheet?.mode === "live" && <Quiet data-action="refresh-sheet" disabled={Boolean(busy)} onClick={() => void refreshFromSheet()}>{busy || "Update from sheet"}</Quiet>}
       </div>
       <div className="review-list">
         {visible.map((item) => {
@@ -431,7 +434,7 @@ export function ReviewScreen() {
             <TextButton onClick={() => setOpenId("")}>Close</TextButton>
           </div>
           <div className="split">
-            <article className="card stack">
+            <article className="card stack detail-facts">
               {nameKindLabel(openRow.fields.name_kind) && <p className="meta">{nameKindLabel(openRow.fields.name_kind)}</p>}
               <p className="meta">{openRow.to || "No email address"} · {sheetStatus(openRow)}</p>
               <p className="meta">{[openRow.fields.app_label || openRow.fields.app_name || openRow.fields.company_name, openRow.fields.industry, mrrLabel(openRow.fields.estimated_mrr)].filter(Boolean).join(" · ")}</p>
@@ -444,10 +447,12 @@ export function ReviewScreen() {
               <p className="samples">{openRow.validation.reason}</p>
               {!!openRow.warnings.length && <ul className="warning-list">{openRow.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
             </article>
-            <article className="card stack">
+            <article className="card stack email-card">
               <Field label="To"><input value={openRow.to} readOnly /></Field>
               <Field label="Subject"><input value={subject} onChange={(event) => setSubject(event.target.value)} onBlur={saveEdits} /></Field>
-              <Field label="Message"><textarea value={body} onChange={(event) => setBody(event.target.value)} onBlur={saveEdits} /></Field>
+              <div className="field-message">
+                <Field label="Message"><textarea value={body} onChange={(event) => setBody(event.target.value)} onBlur={saveEdits} /></Field>
+              </div>
             </article>
           </div>
         </aside>
