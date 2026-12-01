@@ -54,6 +54,11 @@ a { color: var(--ice); }
   flex-direction: column;
 }
 
+.app[data-step="review"] {
+  height: 100%;
+  overflow: hidden;
+}
+
 .top {
   display: flex;
   align-items: center;
@@ -151,6 +156,15 @@ a { color: var(--ice); }
 
 .main { padding: 4px 16px 24px; display: grid; gap: 12px; }
 
+.app[data-step="review"] .main {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 12px;
+}
+
 .boot, .notice {
   margin: 0 16px 8px;
   padding: 10px 12px;
@@ -202,6 +216,11 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 
+.chip.on {
+  color: var(--accent);
+  border-color: rgba(61, 220, 151, 0.45);
+}
+
 .chip, .pill {
   border-radius: 999px;
   border: 1px solid var(--line);
@@ -225,7 +244,47 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 
 .review-head > strong { min-width: 0; }
 
-.review-list { display: grid; gap: 6px; }
+.review-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  flex: 1;
+}
+
+.review-list {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  overflow: auto;
+  min-height: 96px;
+  flex: 1;
+}
+
+.detail-sheet {
+  flex: none;
+  display: grid;
+  gap: 8px;
+  max-height: min(42vh, 380px);
+  overflow: auto;
+  padding: 10px 12px;
+  background: var(--raise);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.35);
+}
+
+.detail-sheet textarea { min-height: 120px; }
+
+.send-check {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--accent);
+}
+
+.send-check.spacer { display: inline-block; }
 
 .review-row {
   display: grid;
@@ -239,6 +298,16 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 }
 
 .review-row.on { border-color: rgba(61, 220, 151, 0.45); }
+
+.review-row.will-send {
+  border-color: rgba(61, 220, 151, 0.7);
+  background: rgba(61, 220, 151, 0.08);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.review-row.hold { box-shadow: inset 3px 0 0 rgba(230, 177, 92, 0.7); }
+
+.review-row.blocked { opacity: 0.72; }
 
 .review-top {
   display: flex;
@@ -277,6 +346,9 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 .icon-pen:disabled { opacity: 0.4; cursor: default; }
 
 .review-row .who {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

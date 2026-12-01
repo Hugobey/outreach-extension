@@ -56,6 +56,7 @@ type StoreValue = {
   updateProspect: (id: string, patch: { subject?: string; body?: string }) => void;
   setReview: (id: string, review: "approved" | "skipped" | "invalid" | "pending", edits?: { subject: string; body: string }) => string;
   approveMany: (ids: string[]) => string;
+  holdMany: (ids: string[]) => string;
   suppressProspect: (id: string) => void;
   startQueue: () => Promise<void>;
   queueCommand: (type: "queue:pause" | "queue:resume" | "queue:stop" | "queue:retry") => Promise<void>;
@@ -540,6 +541,27 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
         });
         const approved = entries.length;
         return approved ? `Approved ${approved}.${blocked ? ` ${blocked} stayed blocked.` : ""}` : "None of the selected prospects can be approved.";
+      },
+      holdMany(ids) {
+        const current = stateRef.current;
+        if (!current?.campaign) return "None of the shown rows were marked to send.";
+        const chosen = new Set(ids);
+        const held = current.campaign.prospects.filter((prospect) => chosen.has(prospect.id) && prospect.review === "approved" && prospect.send !== "sent").length;
+        update((latest) => {
+          if (!latest.campaign) return latest;
+          return {
+            ...latest,
+            campaign: {
+              ...latest.campaign,
+              prospects: latest.campaign.prospects.map((prospect) =>
+                chosen.has(prospect.id) && prospect.review === "approved" && prospect.send !== "sent"
+                  ? { ...prospect, review: "pending" as const }
+                  : prospect,
+              ),
+            },
+          };
+        });
+        return held ? `Cleared ${held}.` : "None of the shown rows were marked to send.";
       },
       suppressProspect(id) {
         const prospect = state.campaign?.prospects.find((item) => item.id === id);
