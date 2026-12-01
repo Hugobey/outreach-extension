@@ -156,16 +156,13 @@ function renderBlocks(input: string, fields: Record<string, string>): string {
   return output;
 }
 
-function attachTrackerLink(body: string, url: string): string {
-  const link = url.trim();
-  if (!link || body.includes(link)) return body;
-  const line = `App Store Tracker: ${link}`;
-  const signoff = body.search(/\nBest,\n/);
-  if (signoff >= 0) {
-    const head = body.slice(0, signoff).replace(/\n+$/, "");
-    return `${head}\n\n${line}\n\n${body.slice(signoff + 1)}`;
-  }
-  return `${body.replace(/\n+$/, "")}\n\n${line}`;
+/** Drop App Store Tracker wording so the link stays off the email itself. */
+export function withoutTrackerCopy(body: string): string {
+  const next = body
+    .replace(/\{\{#if appstoretracker_url\}\}[\s\S]*?\{\{\/if\}\}\n*/g, "")
+    .replace(/^[^\n]*appstoretracker(?:_url|\.com)[^\n]*\n?/gim, "");
+  if (next === body) return body;
+  return next.replace(/\n{3,}/g, "\n\n");
 }
 
 export function cleanupCopy(value: string): string {
@@ -188,7 +185,8 @@ export function personalizeMessage(
   const context = applyRules(fields, rules);
   const kind = context.name_kind || "none";
   const variant = variants?.find((item) => item.enabled && item.kind === kind);
-  const sourceBody = variant?.body || body;
-  const rendered = renderTemplate(variant?.subject || subject, variant ? sourceBody : ensureGreeting(sourceBody), context);
-  return { subject: rendered.subject, body: attachTrackerLink(rendered.body, context.appstoretracker_url ?? ""), context };
+  const sourceBody = withoutTrackerCopy(variant?.body || body);
+  const mailFields = { ...context, appstoretracker_url: "" };
+  const rendered = renderTemplate(variant?.subject || subject, variant ? sourceBody : ensureGreeting(sourceBody), mailFields);
+  return { subject: rendered.subject, body: withoutTrackerCopy(rendered.body), context };
 }

@@ -163,7 +163,7 @@ export function TemplateScreen() {
   const [draft, setDraft] = useState(template);
   const [gmailDrafts, setGmailDrafts] = useState<{ id: string; subject: string; snippet: string }[] | null>(null);
   useEffect(() => setDraft(template), [template]);
-  const variables = ["greeting", "first_name", "last_name", "company_name", "app_label", "appstoretracker_url", "sender_name"];
+  const variables = ["greeting", "first_name", "last_name", "company_name", "app_label", "sender_name"];
   if (!draft) return null;
 
   const save = (patch: Partial<typeof draft>) => {

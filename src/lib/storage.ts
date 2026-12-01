@@ -1,5 +1,6 @@
+import { withoutTrackerCopy } from "./personalize.ts";
 import { DEFAULT_SETTINGS, DEFAULT_TEMPLATES, LOCKED_RULES } from "./style.ts";
-import type { PersistedState, QueueMeta } from "./types.ts";
+import type { PersistedState, QueueMeta, Template } from "./types.ts";
 
 export const STORAGE_KEY = "mg-outreach-v1";
 
@@ -61,12 +62,43 @@ function area(): StorageArea {
   return chromeArea() ?? memoryArea();
 }
 
+function dropTrackerCopy(template: Template): Template {
+  return {
+    ...template,
+    subject: withoutTrackerCopy(template.subject),
+    body: withoutTrackerCopy(template.body),
+    variants: template.variants?.map((variant) => ({
+      ...variant,
+      subject: withoutTrackerCopy(variant.subject),
+      body: withoutTrackerCopy(variant.body),
+    })),
+  };
+}
+
+/** Saved templates and prepared emails from older builds still contain the tracker line. */
+export function dropTrackerFromState(state: PersistedState): PersistedState {
+  return {
+    ...state,
+    templates: state.templates.map(dropTrackerCopy),
+    campaign: state.campaign
+      ? {
+          ...state.campaign,
+          prospects: state.campaign.prospects.map((prospect) => ({
+            ...prospect,
+            subject: withoutTrackerCopy(prospect.subject),
+            body: withoutTrackerCopy(prospect.body),
+          })),
+        }
+      : state.campaign,
+  };
+}
+
 export async function loadState(): Promise<PersistedState> {
   try {
     const stored = await area().get(STORAGE_KEY);
     const value = stored[STORAGE_KEY];
     if (!value || typeof value !== "object") return initialState();
-    return { ...initialState(), ...(value as PersistedState), version: 1 };
+    return dropTrackerFromState({ ...initialState(), ...(value as PersistedState), version: 1 });
   } catch {
     return initialState();
   }

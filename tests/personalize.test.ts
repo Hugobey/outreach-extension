@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { appStoreTrackerLink } from "../src/lib/mapping.ts";
 import { softenCaps } from "../src/lib/names.ts";
-import { personalizeMessage } from "../src/lib/personalize.ts";
+import { personalizeMessage, withoutTrackerCopy } from "../src/lib/personalize.ts";
 import { LOCKED_RULES, withVariants } from "../src/lib/style.ts";
 import type { Rule, Template } from "../src/lib/types.ts";
 
@@ -181,16 +181,28 @@ test("one template greets a first name, a last name, a company, and no name", ()
   assert.match(none.body, /^Hi,\n\nI saw Kindred/);
 });
 
-test("adds an App Store Tracker link for each app", () => {
-  const url = "https://apps.apple.com/us/app/northstar-focus/id6754189283";
+test("keeps the App Store Tracker link off the email", () => {
+  const url = "https://apps.apple.com/us/app/sylvi-language-penpals/id6478706305";
   const message = personalizeMessage("Hello", "I saw {{app_label}}.\n\nBest,\nHugo", {
-    app_name: "Northstar Focus",
+    app_name: "Sylvi",
     app_store_url: url,
   }, LOCKED_RULES);
+  assert.equal(message.context.appstoretracker_url, "https://www.appstoretracker.com/app/sylvi-language-penpals-6478706305");
   assert.equal(message.context.appstoretracker_url, appStoreTrackerLink(url));
-  assert.match(message.body, /App Store Tracker: https:\/\/www\.appstoretracker\.com\/app\/northstar-focus-6754189283\n\nBest,/);
-  const again = personalizeMessage("Hello", "See {{appstoretracker_url}}.", { app_store_url: url, company_name: "Northstar Lab" }, LOCKED_RULES);
-  assert.equal(again.body.match(/appstoretracker\.com/g)?.length, 1);
+  assert.doesNotMatch(message.body, /appstoretracker\.com/);
+  assert.match(message.body, /Best,\nHugo/);
+  const again = personalizeMessage(
+    "Hello",
+    "See {{appstoretracker_url}}.\n\n{{#if appstoretracker_url}}\nThe App Store Tracker page is {{appstoretracker_url}}.\n{{/if}}\n\nBest,\nHugo",
+    { app_store_url: url, company_name: "Northstar Lab" },
+    LOCKED_RULES,
+  );
+  assert.equal(again.body.match(/appstoretracker\.com/g), null);
+  assert.equal(again.body, "Hi,\n\nBest,\nHugo");
+  const saved = withoutTrackerCopy("I saw Sylvi.\n\nThe App Store Tracker page is https://www.appstoretracker.com/app/sylvi-language-penpals-6478706305.\n\nBest,\nHugo");
+  assert.equal(saved, "I saw Sylvi.\n\nBest,\nHugo");
+  const appended = withoutTrackerCopy("I saw Sylvi.\n\nApp Store Tracker: https://www.appstoretracker.com/app/sylvi-language-penpals-6478706305\n\nBest,\nHugo");
+  assert.equal(appended, "I saw Sylvi.\n\nBest,\nHugo");
 });
 
 test("an imported draft without a greeting token stays as written for every condition", () => {
