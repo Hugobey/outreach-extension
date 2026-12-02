@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fieldsFromRow, prospectStatusA1, syncPreparedRows, writeLocalStatus } from "../src/lib/campaign.ts";
+import { applyLiveStatuses, fieldsFromRow, matchesReviewQuery, prospectStatusA1, syncPreparedRows, writeLocalStatus } from "../src/lib/campaign.ts";
 import { appStoreTrackerLink, applySavedMapping, assignField, emailGate, extractTable, findSavedMapping, isToContact, keepColumnMappings, normalizeEmail, suggestMappings, withTrackedColumns } from "../src/lib/mapping.ts";
 import { AWKWARD_SAMPLE, STANDARD_SAMPLE } from "../src/lib/sample.ts";
 import type { PreparedProspect, SavedMapping } from "../src/lib/types.ts";
@@ -233,6 +233,29 @@ test("a sheet refresh drops deleted leads and keeps the ones that remain", () =>
   assert.equal(next[2]?.body, "New lead");
   assert.notEqual(next[2]?.id, "row-3");
   assert.equal(new Set(next.map((item) => item.id)).size, 3);
+});
+
+test("a live status read updates the sheet status and keeps the message", () => {
+  const headers = ["Email", "Contact", "App Name", "Status"];
+  const mappings = suggestMappings(headers, [["maya@northstar.example", "Maya Ellison", "Sylvi", "To Contact"]]);
+  const maya = lead({
+    id: "row-1",
+    to: "maya@northstar.example",
+    rowIndex: 1,
+    review: "approved",
+    body: "Custom note",
+    fields: { email: "maya@northstar.example", full_name: "Maya Ellison", app_name: "Sylvi", status: "To Contact" },
+  });
+  const next = applyLiveStatuses([maya], headers, [["maya@northstar.example", "Maya Ellison", "Sylvi", "Follow-Up"]], mappings);
+  assert.equal(next[0]?.fields.status, "Follow-Up");
+  assert.equal(next[0]?.review, "approved");
+  assert.equal(next[0]?.body, "Custom note");
+  assert.equal(applyLiveStatuses(next, headers, [["maya@northstar.example", "Maya Ellison", "Sylvi", "Follow-Up"]], mappings), next);
+  assert.equal(matchesReviewQuery(maya, "sylvi"), true);
+  assert.equal(matchesReviewQuery(maya, "MAYA@"), true);
+  assert.equal(matchesReviewQuery(maya, "ellison"), true);
+  assert.equal(matchesReviewQuery(maya, "nope"), false);
+  assert.equal(matchesReviewQuery(maya, "  "), true);
 });
 
 test("a sheet refresh keeps the field chosen for an existing column", () => {

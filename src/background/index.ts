@@ -21,6 +21,7 @@ function merge(state: PersistedState, snapshot: QueueSnapshot): PersistedState {
         prospects: state.campaign.prospects.map((prospect) => {
           const next = updates.get(prospect.id);
           if (!next) return prospect;
+          const becameSent = next.send === "sent" && prospect.send !== "sent";
           return {
             ...prospect,
             send: next.send,
@@ -30,6 +31,7 @@ function merge(state: PersistedState, snapshot: QueueSnapshot): PersistedState {
             errorClass: next.errorClass,
             retryable: next.retryable,
             review: next.review,
+            fields: becameSent ? { ...prospect.fields, status: (next.fields.status ?? "").trim() || SHEET_STATUS_SENT } : prospect.fields,
           };
         }),
       }

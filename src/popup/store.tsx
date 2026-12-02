@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { clientIdProblem, extensionChrome, getAuthToken, oauthClientId, sendCommand, signOutGoogle } from "../lib/auth.ts";
-import { buildProspect, SHEET_STATUS_SENT, sheetDate, syncPreparedRows, writeLocalColumn } from "../lib/campaign.ts";
+import { applyLiveStatuses, buildProspect, SHEET_STATUS_SENT, sheetDate, syncPreparedRows, writeLocalColumn } from "../lib/campaign.ts";
 import {
   addSheetColumn,
   gmailAddress,
@@ -198,6 +198,8 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
   const stateRef = useRef<PersistedState | null>(null);
   const refreshRef = useRef<() => Promise<void>>(async () => {});
   const openedRef = useRef(false);
+  const pollingRef = useRef(false);
+  const refreshEpoch = useRef(0);
   stateRef.current = state;
 
   useEffect(() => {
@@ -476,6 +478,7 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
           setNotice({ tone: "warn", text: "The queue is running. The list stays as it is until the queue stops." });
           return;
         }
+        refreshEpoch.current += 1;
         setBusy("Reading the sheet…");
         try {
           const loaded = await fetchLiveTable(current.sheet, current.mappings);
@@ -768,6 +771,48 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
   }, [busy, notice, state]);
 
   if (api) refreshRef.current = api.refreshFromSheet;
+
+  useEffect(() => {
+    if (!state || state.step !== "review" || state.sheet?.mode !== "live" || state.queue.running) return;
+    const spreadsheetId = state.sheet.spreadsheetId;
+    const sheetTitle = state.sheet.sheetTitle;
+    let cancel = false;
+    const run = async () => {
+      if (cancel || document.visibilityState === "hidden" || pollingRef.current) return;
+      const current = stateRef.current;
+      if (!current?.campaign || current.step !== "review" || current.queue.running || current.sheet?.mode !== "live") return;
+      const epoch = refreshEpoch.current;
+      pollingRef.current = true;
+      try {
+        const token = await getAuthToken(false);
+        const grid = await readGrid(token, spreadsheetId, sheetTitle);
+        if (cancel || refreshEpoch.current !== epoch) return;
+        const table = extractTable(grid);
+        setState((latest) => {
+          if (!latest?.campaign || latest.queue.running || latest.step !== "review" || refreshEpoch.current !== epoch) return latest;
+          const prospects = applyLiveStatuses(latest.campaign.prospects, table.headers, table.rows, latest.mappings);
+          if (prospects === latest.campaign.prospects) return latest;
+          return { ...latest, campaign: { ...latest.campaign, prospects } };
+        });
+      } catch {
+        // The next pass retries. A status read must not interrupt review.
+      } finally {
+        pollingRef.current = false;
+      }
+    };
+    const first = window.setTimeout(() => void run(), 800);
+    const timer = window.setInterval(() => void run(), 4000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void run();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancel = true;
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [state?.step, state?.sheet?.mode, state?.sheet?.spreadsheetId, state?.sheet?.sheetTitle, state?.queue.running]);
 
   useEffect(() => {
     if (!state || openedRef.current) return;

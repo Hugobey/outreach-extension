@@ -173,6 +173,7 @@ test("the send screen can read how far this run has gone", () => {
   assert.ok(sending);
   state = reduceQueue(state, { type: "sent", id: sending.id, gmailId: "m1", now: NOW + 1, random: () => 0 });
   assert.equal(state.queue.batchSent, 1);
+  assert.equal(state.campaign?.prospects.find((item) => item.id === sending.id)?.fields.status, "Sent");
   assert.equal(batchProgress(state.queue).percent, 50);
 });
 

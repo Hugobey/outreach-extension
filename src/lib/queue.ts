@@ -1,3 +1,4 @@
+import { SHEET_STATUS_SENT } from "./campaign.ts";
 import { isToContact } from "./mapping.ts";
 import type {
   Campaign,
@@ -269,7 +270,7 @@ export function reduceQueue(snapshot: QueueSnapshot, event: QueueEvent): QueueSn
       return withProspect(
         { ...snapshot, queue: { ...snapshot.queue, currentId: "", batchSent: (snapshot.queue.batchSent || 0) + 1 } },
         next.id,
-        { send: "sent" },
+        { send: "sent", fields: { ...next.fields, status: SHEET_STATUS_SENT } },
       );
     }
     return withProspect({ ...snapshot, queue: { ...snapshot.queue, currentId: next.id } }, next.id, {
@@ -289,6 +290,7 @@ export function reduceQueue(snapshot: QueueSnapshot, event: QueueEvent): QueueSn
       error: "",
       errorClass: "",
       retryable: false,
+      fields: { ...prospect.fields, status: SHEET_STATUS_SENT },
     });
     next = {
       ...next,
@@ -393,7 +395,7 @@ export function reduceQueue(snapshot: QueueSnapshot, event: QueueEvent): QueueSn
         ),
       },
       event.id,
-      { send: "sent", gmailMessageId: event.gmailId, error: "", retryable: false },
+      { send: "sent", gmailMessageId: event.gmailId, error: "", retryable: false, fields: { ...prospect.fields, status: SHEET_STATUS_SENT } },
     );
   }
 

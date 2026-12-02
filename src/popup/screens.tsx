@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { clientIdProblem, extensionChrome, oauthClientId } from "../lib/auth.ts";
-import { withLink } from "../lib/campaign.ts";
+import { matchesReviewQuery, withLink } from "../lib/campaign.ts";
 import { htmlToText, parseSheetUrl } from "../lib/google.ts";
 import { appStoreTrackerLink, emailGate, isToContact } from "../lib/mapping.ts";
 import { shortAppTitle } from "../lib/names.ts";
@@ -304,7 +304,6 @@ function displayName(prospect: PreparedProspect): string {
 }
 
 function sheetStatus(prospect: PreparedProspect): string {
-  if (prospect.send === "sent") return "Sent";
   return (prospect.fields.status ?? "").trim() || "empty";
 }
 
@@ -330,6 +329,7 @@ export function ReviewScreen() {
   const [message, setMessage] = useState("");
   const [mailTall, setMailTall] = useState(true);
   const [showSignature, setShowSignature] = useState(false);
+  const [query, setQuery] = useState("");
   const statuses = useMemo(() => {
     const counts = new Map<string, number>();
     for (const item of prospects) counts.set(sheetStatus(item), (counts.get(sheetStatus(item)) ?? 0) + 1);
@@ -337,7 +337,7 @@ export function ReviewScreen() {
   }, [prospects]);
   const savedFilter = state.settings.reviewFilter || "all";
   const statusFilter = savedFilter === "all" || statuses.some(([label]) => label === savedFilter) ? savedFilter : "all";
-  const visible = prospects.filter((item) => statusFilter === "all" || sheetStatus(item) === statusFilter);
+  const visible = prospects.filter((item) => (statusFilter === "all" || sheetStatus(item) === statusFilter) && matchesReviewQuery(item, query));
   const contactRows = visible.filter((item) => isToContact(item.fields.status));
   const openRow = prospects.find((item) => item.id === openId);
   const prospect = openRow && isToContact(openRow.fields.status) ? openRow : undefined;
@@ -394,6 +394,15 @@ export function ReviewScreen() {
         <p className="count" data-count="leads">{prospects.length} leads</p>
         <p className="count">{visible.length} shown</p>
       </div>
+      <div className="review-search">
+        <input
+          type="search"
+          value={query}
+          placeholder="Search email, name, or app"
+          aria-label="Search email, name, or app"
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </div>
       <div className="chips" role="group" aria-label="Filter by status">
         <button type="button" className={statusFilter === "all" ? "chip on" : "chip"} onClick={() => updateSettings({ reviewFilter: "all" })}>All {prospects.length}</button>
         {statuses.map(([label, count]) => (
@@ -441,6 +450,7 @@ export function ReviewScreen() {
                     <span className={`pill ${willSend ? "good" : sendable ? "" : "warn"}`}>{willSend ? "Send" : sendable ? "Hold" : sheetStatus(item)}</span>
                   </div>
                   <p className="who-email" title={email}>{email}</p>
+                  <p className="who-status">{sheetStatus(item)}</p>
                   {mrr && <p className="who-mrr" title={mrr}>{mrr}</p>}
                   <p className="snippet" title={htmlToText(item.body)}>{htmlToText(item.body).replace(/\s+/g, " ").trim()}</p>
                 </div>
@@ -459,7 +469,7 @@ export function ReviewScreen() {
             </article>
           );
         })}
-        {!visible.length && <p className="lede">No rows with this status.</p>}
+        {!visible.length && <p className="lede">{query.trim() ? "No leads match that search." : "No rows with this status."}</p>}
       </div>
       {openRow && (
         <aside className="detail-sheet" aria-label="Email details">

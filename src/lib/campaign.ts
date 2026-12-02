@@ -26,6 +26,49 @@ function indexedProspects(prospects: PreparedProspect[]): Map<string, PreparedPr
   return map;
 }
 
+function foldSearch(value: string): string {
+  return value.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+}
+
+/** Email, contact name, and app name. An empty query matches every lead. */
+export function matchesReviewQuery(prospect: PreparedProspect, query: string): boolean {
+  const needle = foldSearch(query.trim());
+  if (!needle) return true;
+  const fields = prospect.fields;
+  const haystack = foldSearch(
+    [prospect.to, fields.email, fields.full_name, fields.first_name, fields.last_name, fields.company_name, fields.app_name, fields.app_label]
+      .filter(Boolean)
+      .join("\n"),
+  );
+  return haystack.includes(needle);
+}
+
+/** Copy the sheet Status cell onto leads that are still there. Leave the message alone. */
+export function applyLiveStatuses(prospects: PreparedProspect[], headers: string[], rows: string[][], mappings: Mapping[]): PreparedProspect[] {
+  if (!mappings.some((mapping) => mapping.field === "status")) return prospects;
+  const seen = new Map<string, number>();
+  const statuses = new Map<string, string>();
+  for (const row of rows) {
+    const fields = fieldsFromRow(headers, row, mappings);
+    const base = prospectMatchKey({ to: fields.email ?? "", fields });
+    const count = (seen.get(base) ?? 0) + 1;
+    seen.set(base, count);
+    statuses.set(count === 1 ? base : `${base}#${count}`, (fields.status ?? "").trim());
+  }
+  const used = new Map<string, number>();
+  let changed = false;
+  const next = prospects.map((prospect) => {
+    const base = prospectMatchKey(prospect);
+    const count = (used.get(base) ?? 0) + 1;
+    used.set(base, count);
+    const status = statuses.get(count === 1 ? base : `${base}#${count}`);
+    if (status === undefined || status === (prospect.fields.status ?? "").trim()) return prospect;
+    changed = true;
+    return { ...prospect, fields: { ...prospect.fields, status } };
+  });
+  return changed ? next : prospects;
+}
+
 /** Keep review, edits, and send state for leads that are still on the sheet. Drop the rest. */
 export function syncPreparedRows(previous: PreparedProspect[], fresh: PreparedProspect[], campaignId: string): PreparedProspect[] {
   const prior = indexedProspects(previous);
