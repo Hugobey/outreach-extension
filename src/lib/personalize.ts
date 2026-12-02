@@ -127,9 +127,24 @@ export function greetingFor(fields: Record<string, string>): string {
   if (kind === "last_name" && fields.last_name) return `Hi ${fields.last_name},`;
   if (kind === "company") {
     const name = fields.company_name || fields.full_name || fields.app_name;
-    return name ? `Hi ${name} team,` : "Hi,";
+    return name ? `Hi ${name},` : "Hi,";
   }
   return "Hi,";
+}
+
+/** Older mail appended "team" after a company. The company name is the greeting. */
+export function withoutCompanyTeam(value: string, names: string[]): string {
+  let next = value;
+  for (const name of names) {
+    const clean = name.trim();
+    if (!clean) continue;
+    const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    next = next.replace(new RegExp(`Hi ${escaped} team,`, "g"), `Hi ${clean},`);
+  }
+  return next
+    .replaceAll("Hi {{company_name}} team,", "Hi {{company_name}},")
+    .replaceAll("Hi {{app_name}} team,", "Hi {{app_name}},")
+    .replaceAll("Hi {{full_name}} team,", "Hi {{full_name}},");
 }
 
 const GREETING_LINE = /^(hi|hello|hey|dear|bonjour|salut)\b/i;

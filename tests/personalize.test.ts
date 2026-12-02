@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { appStoreTrackerLink } from "../src/lib/mapping.ts";
 import { softenCaps } from "../src/lib/names.ts";
-import { personalizeMessage, withoutTrackerCopy } from "../src/lib/personalize.ts";
+import { personalizeMessage, withoutCompanyTeam, withoutTrackerCopy } from "../src/lib/personalize.ts";
 import { LOCKED_RULES, withVariants } from "../src/lib/style.ts";
 import type { Rule, Template } from "../src/lib/types.ts";
 
@@ -49,8 +49,12 @@ test("greets a company when the contact name is the company", () => {
     app_name: "Northstar Focus",
     industry: "Fitness",
   });
-  assert.match(message.body, /^Hi Northstar Lab team,/);
+  assert.equal(message.context.name_kind, "company");
+  assert.match(message.body, /^Hi Northstar Lab,/);
+  assert.doesNotMatch(message.body, /\bteam,/);
   assert.doesNotMatch(message.body, /The site on file/);
+  assert.equal(withoutCompanyTeam("Hi Northstar Lab team,\n\nHello.", ["Northstar Lab"]), "Hi Northstar Lab,\n\nHello.");
+  assert.equal(withoutCompanyTeam("Hi Maya,", ["Maya"]), "Hi Maya,");
 });
 
 test("uses a neutral greeting when the name is missing", () => {
@@ -135,7 +139,7 @@ test("a company contact and a missing name use different versions", () => {
   const template = variantTemplate();
   const company = personalizeMessage(subject, template.body, { full_name: "Northstar Lab", company_name: "Northstar Lab", app_name: "Focus" }, LOCKED_RULES, template.variants);
   assert.equal(company.context.name_kind, "company");
-  assert.match(company.body, /^Hi Northstar Lab team,/);
+  assert.match(company.body, /^Hi Northstar Lab,/);
   const missing = personalizeMessage(subject, template.body, { company_name: "Kindred Walks", app_name: "Kindred" }, LOCKED_RULES, template.variants);
   assert.equal(missing.context.name_kind, "none");
   assert.match(missing.body, /^Hi,/);
@@ -144,7 +148,7 @@ test("a company contact and a missing name use different versions", () => {
 test("a company written in the first-name column is not greeted as a person", () => {
   const message = render({ first_name: "Northstar Lab", company_name: "Northstar Lab", app_name: "Focus" });
   assert.equal(message.context.name_kind, "company");
-  assert.match(message.body, /^Hi Northstar Lab team,/);
+  assert.match(message.body, /^Hi Northstar Lab,/);
 });
 
 test("a disabled condition falls back to the base template", () => {
@@ -163,10 +167,10 @@ test("softens a shouted name and keeps a short company suffix", () => {
   assert.equal(softenCaps("iPhone"), "iPhone");
   const company = personalizeMessage(subject, "Hello {{company_name}}.", { full_name: "MUZZA", company_name: "MUZZA", app_name: "MUZZA" }, LOCKED_RULES);
   assert.equal(company.context.company_name, "Muzza");
-  assert.match(company.body, /^Hi Muzza team,/);
+  assert.match(company.body, /^Hi Muzza,/);
   const legal = personalizeMessage(subject, "Hello {{company_name}}.", { full_name: "HQ LLC", company_name: "HQ LLC" }, LOCKED_RULES);
   assert.equal(legal.context.company_name, "HQ");
-  assert.match(legal.body, /^Hi HQ team,/);
+  assert.match(legal.body, /^Hi HQ,/);
 });
 
 test("one template greets a first name, a last name, a company, and no name", () => {
@@ -176,7 +180,7 @@ test("one template greets a first name, a last name, a company, and no name", ()
   const last = personalizeMessage(subject, body, { last_name: "Ellison", company_name: "Northstar Lab" }, LOCKED_RULES);
   assert.match(last.body, /^Hi Ellison,/);
   const company = personalizeMessage(subject, "Hello there,\n\nI saw {{app_label}}.", { full_name: "Northstar Lab", company_name: "Northstar Lab", app_name: "Focus" }, LOCKED_RULES);
-  assert.match(company.body, /^Hi Northstar Lab team,/);
+  assert.match(company.body, /^Hi Northstar Lab,/);
   const none = personalizeMessage(subject, "I saw {{app_label}}.", { company_name: "Kindred", app_name: "Kindred" }, LOCKED_RULES);
   assert.match(none.body, /^Hi,\n\nI saw Kindred/);
 });
@@ -229,7 +233,7 @@ test("a contact that is a person uses the first name, and a company contact uses
   assert.equal(company.context.company_name, "Northstar Lab");
   assert.equal(company.context.first_name ?? "", "");
   assert.equal(company.subject, "Note for Northstar Lab");
-  assert.match(company.body, /^Hi Northstar Lab team,\n\nI wrote to Northstar Lab about Focus\./);
+  assert.match(company.body, /^Hi Northstar Lab,\n\nI wrote to Northstar Lab about Focus\./);
   const plainCompany = personalizeMessage(
     "Note for {{first_name}}",
     "I wrote to {{first_name}}.",
@@ -240,7 +244,7 @@ test("a contact that is a person uses the first name, and a company contact uses
   assert.equal(plainCompany.context.company_name, "Bright Pixel Arcade Works");
   assert.equal(plainCompany.context.first_name ?? "", "");
   assert.equal(plainCompany.subject, "Note for Bright Pixel Arcade Works");
-  assert.match(plainCompany.body, /^Hi Bright Pixel Arcade Works team,\n\nI wrote to Bright Pixel Arcade Works\./);
+  assert.match(plainCompany.body, /^Hi Bright Pixel Arcade Works,\n\nI wrote to Bright Pixel Arcade Works\./);
 });
 
 test("a person contact shows the first word with a capital letter", () => {
@@ -262,7 +266,7 @@ test("a legal suffix marks a company and stays out of the name", () => {
   assert.equal(ltd.context.name_kind, "company");
   assert.equal(ltd.context.company_name, "Sylvi");
   assert.equal(ltd.context.first_name ?? "", "");
-  assert.match(ltd.body, /^Hi Sylvi team,/);
+  assert.match(ltd.body, /^Hi Sylvi,/);
   const limited = personalizeMessage("Hello", "{{company_name}}", { full_name: "Northwind Limited" }, LOCKED_RULES);
   assert.equal(limited.context.company_name, "Northwind");
   const dotted = personalizeMessage("Hello", "{{company_name}}", { full_name: "Acme L.L.C." }, LOCKED_RULES);

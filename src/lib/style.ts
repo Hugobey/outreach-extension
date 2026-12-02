@@ -16,7 +16,7 @@ export const VOICE_NOTES = [
 export const LOCKED_RULES: Rule[] = [
   {
     id: "greet-company",
-    label: "If the contact name matches the company, greet the team",
+    label: "If the contact name matches the company, greet the company",
     locked: true,
     enabled: true,
     when: {
@@ -27,11 +27,11 @@ export const LOCKED_RULES: Rule[] = [
       ],
     },
     setField: "greeting",
-    setValue: "Hi {{company_name}} team,",
+    setValue: "Hi {{company_name}},",
   },
   {
     id: "greet-app",
-    label: "If the contact name matches the app, greet the team",
+    label: "If the contact name matches the app, greet the company",
     locked: true,
     enabled: true,
     when: {
@@ -42,11 +42,11 @@ export const LOCKED_RULES: Rule[] = [
       ],
     },
     setField: "greeting",
-    setValue: "Hi {{app_name}} team,",
+    setValue: "Hi {{app_name}},",
   },
   {
     id: "greet-brand",
-    label: "If the contact name looks like a company, greet the team",
+    label: "If the contact name looks like a company, greet the company",
     locked: true,
     enabled: true,
     when: {
@@ -57,7 +57,7 @@ export const LOCKED_RULES: Rule[] = [
       ],
     },
     setField: "greeting",
-    setValue: "Hi {{full_name}} team,",
+    setValue: "Hi {{full_name}},",
   },
   {
     id: "greet-empty",
@@ -138,7 +138,7 @@ Best,
 export const VARIANT_GREETING: Record<NameKind, string> = {
   first_name: "Hi {{first_name}},",
   last_name: "Hi {{last_name}},",
-  company: "Hi {{company_name}} team,",
+  company: "Hi {{company_name}},",
   none: "Hi,",
 };
 

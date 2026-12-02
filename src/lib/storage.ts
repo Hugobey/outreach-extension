@@ -1,4 +1,4 @@
-import { withoutTrackerCopy } from "./personalize.ts";
+import { withoutCompanyTeam, withoutTrackerCopy } from "./personalize.ts";
 import { DEFAULT_SETTINGS, DEFAULT_TEMPLATES, LOCKED_RULES } from "./style.ts";
 import type { PersistedState, QueueMeta, Template } from "./types.ts";
 
@@ -75,19 +75,38 @@ function dropTrackerCopy(template: Template): Template {
   };
 }
 
+function greetingNames(fields: Record<string, string> | undefined): string[] {
+  if (!fields) return [];
+  return [fields.company_name, fields.full_name, fields.app_name, fields.app_label].filter((value): value is string => Boolean(value?.trim()));
+}
+
 /** Saved templates and prepared emails from older builds still contain the tracker line. */
 export function dropTrackerFromState(state: PersistedState): PersistedState {
   return {
     ...state,
-    templates: state.templates.map(dropTrackerCopy),
+    templates: state.templates.map((template) => {
+      const cleaned = dropTrackerCopy(template);
+      return {
+        ...cleaned,
+        subject: withoutCompanyTeam(cleaned.subject, []),
+        body: withoutCompanyTeam(cleaned.body, []),
+        variants: cleaned.variants?.map((variant) => ({
+          ...variant,
+          subject: withoutCompanyTeam(variant.subject, []),
+          body: withoutCompanyTeam(variant.body, []),
+        })),
+      };
+    }),
     campaign: state.campaign
       ? {
           ...state.campaign,
-          prospects: state.campaign.prospects.map((prospect) => ({
-            ...prospect,
-            subject: withoutTrackerCopy(prospect.subject),
-            body: withoutTrackerCopy(prospect.body),
-          })),
+          prospects: state.campaign.prospects.map((prospect) => {
+            const subject = withoutTrackerCopy(prospect.subject);
+            const body = withoutTrackerCopy(prospect.body);
+            if (prospect.edited) return { ...prospect, subject, body };
+            const names = greetingNames(prospect.fields);
+            return { ...prospect, subject: withoutCompanyTeam(subject, names), body: withoutCompanyTeam(body, names) };
+          }),
         }
       : state.campaign,
   };

@@ -205,7 +205,7 @@ export function TemplateScreen() {
   return (
     <section className="stack">
       <h1>Template</h1>
-      <p className="lede">One subject and one message. Point in the subject or the message, then insert a variable at the cursor. Style the message the same way you would in Gmail. The Contact column is either a person or a company. A person fills {"{{first_name}}"} and the note starts “Hi Maya,”. A company fills {"{{company_name}}"} and the note starts “Hi Northstar Lab team,”.</p>
+      <p className="lede">One subject and one message. Point in the subject or the message, then insert a variable at the cursor. Style the message the same way you would in Gmail. The Contact column is either a person or a company. A person fills {"{{first_name}}"} and the note starts “Hi Maya,”. A company fills {"{{company_name}}"} and the note starts “Hi Northstar Lab,”.</p>
       <Field label="Sender name">
         <input value={state.settings.senderName} onChange={(event) => updateSettings({ senderName: event.target.value })} placeholder="Name recipients see" />
       </Field>
