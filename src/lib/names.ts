@@ -40,11 +40,11 @@ export function stripLegalSuffix(value: string): string {
   return words.join(" ");
 }
 
-/** "Sylvi: Language Penpals" becomes "Sylvi". The shorter side wins. A tie keeps the left side. */
+/** "Sylvi: Language Penpals" and "Language Penpals - Sylvi" become "Sylvi". The shorter side wins. A tie keeps the left side. */
 export function shortAppTitle(value: string): string {
   const text = value.trim();
-  if (!text.includes(":")) return text;
-  const parts = text.split(":").map((part) => part.trim()).filter(Boolean);
+  if (!/[:\-]/.test(text)) return text;
+  const parts = text.split(/[:\-]/).map((part) => part.trim()).filter(Boolean);
   if (!parts.length) return "";
   let best = parts[0] ?? "";
   for (const part of parts.slice(1)) {

@@ -290,6 +290,17 @@ test("an app title with a colon uses the shorter side in the email and keeps the
   const right = personalizeMessage("Hello", "{{app_label}}", { app_name: "Language Penpals: Sylvi" }, LOCKED_RULES);
   assert.match(right.body, /Sylvi/);
   assert.doesNotMatch(right.body, /:/);
+  const dashed = personalizeMessage("Hello", "I saw {{app_name}}.", {
+    app_name: "Language Penpals - Sylvi",
+    app_store_url: "https://apps.apple.com/us/app/id6478706305",
+  }, LOCKED_RULES);
+  assert.equal(dashed.context.app_name, "Language Penpals - Sylvi");
+  assert.equal(dashed.context.appstoretracker_url, "https://www.appstoretracker.com/app/language-penpals-sylvi-6478706305");
+  assert.match(dashed.body, /I saw Sylvi\./);
+  assert.doesNotMatch(dashed.body, /-/);
+  const dashTie = personalizeMessage("Hello", "{{app_name}}", { app_name: "Chat-Mate" }, LOCKED_RULES);
+  assert.equal(dashTie.context.app_name, "Chat-Mate");
+  assert.match(dashTie.body, /^Hi,\n\nChat$/);
 });
 
 test("a styled message still receives the greeting", () => {
