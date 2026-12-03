@@ -330,7 +330,7 @@ export function ReviewScreen() {
   const [mailTall, setMailTall] = useState(true);
   const [showSignature, setShowSignature] = useState(false);
   const [query, setQuery] = useState("");
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const [expandedId, setExpandedId] = useState("");
   const statuses = useMemo(() => {
     const counts = new Map<string, number>();
     for (const item of prospects) counts.set(sheetStatus(item), (counts.get(sheetStatus(item)) ?? 0) + 1);
@@ -361,14 +361,10 @@ export function ReviewScreen() {
     setOpenId(id);
     setSubject(row?.subject ?? "");
     setBody(row?.body ?? "");
+    if (id !== expandedId) setExpandedId("");
   };
   const toggleMessage = (id: string) => {
-    setExpandedIds((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+    setExpandedId((current) => (current === id ? "" : id));
   };
   const openContact = (index: number) => {
     const next = contactRows[index];
@@ -426,7 +422,7 @@ export function ReviewScreen() {
           const sendable = isToContact(item.fields.status) && item.send !== "sent";
           const willSend = sendable && item.review === "approved";
           const open = openRow?.id === item.id;
-          const expanded = expandedIds.has(item.id);
+          const expanded = expandedId === item.id;
           const message = htmlToText(item.body);
           const name = displayName(item);
           const email = item.to || "No email";
