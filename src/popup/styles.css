@@ -226,6 +226,8 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 
 .actions > .primary, .actions > .quiet { flex: 1; }
 
+.test-send .primary { width: 100%; }
+
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 
 .chip.on {

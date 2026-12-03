@@ -58,6 +58,7 @@ type StoreValue = {
   holdMany: (ids: string[]) => string;
   suppressProspect: (id: string) => void;
   startQueue: () => Promise<void>;
+  sendTest: (to: string, prospectId: string) => Promise<{ tone: "info" | "warn" | "error"; text: string }>;
   queueCommand: (type: "queue:pause" | "queue:resume" | "queue:stop" | "queue:retry") => Promise<void>;
   resolveUnknown: (id: string) => Promise<void>;
   clearCampaign: () => void;
@@ -688,6 +689,19 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
               }
             : current.campaign,
         }));
+      },
+      async sendTest(to, prospectId) {
+        const current = stateRef.current;
+        const email = to.trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { tone: "error" as const, text: "Enter a full email address." };
+        const prospect = current?.campaign?.prospects.find((item) => item.id === prospectId);
+        if (!prospect || (!prospect.subject.trim() && !prospect.body.trim())) {
+          return { tone: "error" as const, text: "Select a lead on Review so the test has a message." };
+        }
+        if (current?.campaign?.mode === "sample") return { tone: "warn" as const, text: `Sample mode. Nothing was sent to ${email}.` };
+        const response = await sendCommand({ type: "mail:test", to: email, subject: prospect.subject, body: prospect.body });
+        if (!response.ok) return { tone: "error" as const, text: response.error || "The test email was not sent." };
+        return { tone: "info" as const, text: `Test sent to ${email}.` };
       },
       async startQueue() {
         const current = stateRef.current;

@@ -1,6 +1,6 @@
 import { extensionChrome, getAuthToken, removeCachedToken, type QueueCommand } from "../lib/auth.ts";
 import { SHEET_STATUS_SENT, sheetDate } from "../lib/campaign.ts";
-import { buildRawMessage } from "../lib/mime.ts";
+import { buildRawMessage, messageHeaderId } from "../lib/mime.ts";
 import { classifyGmailFailure, findSentMessage, GoogleApiError, sendRaw, writeSheetCells } from "../lib/google.ts";
 import { reduceQueue, summarize, type QueueEvent } from "../lib/queue.ts";
 import { loadState, saveState } from "../lib/storage.ts";
@@ -210,9 +210,42 @@ async function resolve(id: string): Promise<{ ok: boolean; error?: string }> {
   }
 }
 
+async function sendTest(message: { to: string; subject: string; body: string }): Promise<{ ok: boolean; error?: string }> {
+  const state = await loadState();
+  if (state.campaign?.mode === "sample") return { ok: false, error: "Sample mode does not send mail." };
+  if (!state.account?.email) return { ok: false, error: "Connect Gmail before sending a test." };
+  const to = message.to.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return { ok: false, error: "Enter a full email address." };
+  if (!message.subject.trim() && !message.body.trim()) return { ok: false, error: "The test has no message." };
+  try {
+    const token = await getAuthToken(false);
+    const sent = await sendRaw(
+      token,
+      buildRawMessage({
+        to,
+        subject: message.subject,
+        body: message.body,
+        messageId: messageHeaderId("test", String(Date.now())),
+        campaignKey: "test",
+        fromName: state.settings.senderName,
+        fromEmail: state.account.email,
+        signatureHtml: state.settings.signatureHtml,
+      }),
+    );
+    if (!sent.id) return { ok: false, error: "Gmail did not accept the test." };
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof GoogleApiError) {
+      return { ok: false, error: explain(classifyGmailFailure(error.status, error.message), error.message) };
+    }
+    return { ok: false, error: error instanceof Error ? error.message : "The test email was not sent." };
+  }
+}
+
 async function handle(message: QueueCommand): Promise<{ ok: boolean; error?: string }> {
   const state = await loadState();
   const now = Date.now();
+  if (message.type === "mail:test") return sendTest(message);
   if (message.type === "queue:resolve") return resolve(message.id);
   if (message.type === "queue:start" && state.campaign?.mode !== "live") {
     return { ok: false, error: "Sample campaigns stay in this browser and are not delivered." };

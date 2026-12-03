@@ -1,6 +1,7 @@
 export type QueueCommand =
   | { type: "queue:start" | "queue:pause" | "queue:resume" | "queue:stop" | "queue:retry" }
-  | { type: "queue:resolve"; id: string };
+  | { type: "queue:resolve"; id: string }
+  | { type: "mail:test"; to: string; subject: string; body: string };
 
 type TokenDetails = string | { token?: string };
 

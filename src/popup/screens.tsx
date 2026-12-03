@@ -557,8 +557,11 @@ function waitLeft(nextSendAt: number, now: number): string {
 }
 
 export function SendScreen() {
-  const { state, startQueue, queueCommand, resolveUnknown, busy, go, updateSettings } = useOutreach();
+  const { state, startQueue, sendTest, queueCommand, resolveUnknown, busy, go, updateSettings } = useOutreach();
   const [confirmed, setConfirmed] = useState(false);
+  const [testTo, setTestTo] = useState(state.account?.email ?? "");
+  const [testBusy, setTestBusy] = useState(false);
+  const [testNote, setTestNote] = useState<{ tone: "info" | "warn" | "error"; text: string } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const plan = useMemo(() => planSend({ campaign: state.campaign, queue: state.queue, settings: state.settings, suppression: state.suppression }, Date.now()), [state]);
   const prospects = state.campaign?.prospects ?? [];
@@ -575,6 +578,7 @@ export function SendScreen() {
   const wait = working && !sending ? waitLeft(state.queue.nextSendAt, now) : "";
   const missingOptOut = prospects.filter((prospect) => prospect.review === "approved" && !hasOptOut(prospect.body)).length;
   const unknown = prospects.find((prospect) => prospect.send === "unknown");
+  const testLead = prospects.find((item) => item.review === "approved" && isToContact(item.fields.status) && item.send !== "sent");
   useEffect(() => {
     if (!working) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -624,6 +628,39 @@ export function SendScreen() {
       </Field>
       <p className="lede">{plan.willSend} selected {plan.willSend === 1 ? "email is" : "emails are"} in this run. {inQueue === 0 ? "The queue fills when you start." : `${inQueue} ${inQueue === 1 ? "is" : "are"} lined up now.`}{plan.heldByLimit ? ` ${plan.heldByLimit} selected ${plan.heldByLimit === 1 ? "email waits" : "emails wait"} for a later day.` : ""}</p>
       <p className="lede">About {formatDuration(plan.estimatedMs)} for this run. Messages leave one at a time, {state.settings.intervalSeconds}s apart, plus up to {state.settings.jitterSeconds}s. Gmail accepting a message does not mean it reaches the inbox.</p>
+      <div className="card stack test-send">
+        <p className="label">Send a test</p>
+        <Field label="Email">
+          <input
+            data-action="test-email"
+            type="email"
+            value={testTo}
+            placeholder="you@company.com"
+            autoComplete="email"
+            onChange={(event) => {
+              setTestTo(event.target.value);
+              setTestNote(null);
+            }}
+          />
+        </Field>
+        <p className="lede">{testLead ? `Uses the message for ${testLead.fields.full_name || testLead.fields.company_name || testLead.to}. That lead stays unsent.` : "Select a lead on Review so the test has a message."}</p>
+        <Primary
+          data-action="send-test"
+          disabled={!testLead || !testTo.trim() || testBusy || state.queue.running || Boolean(busy)}
+          onClick={() => {
+            if (!testLead) return;
+            setTestBusy(true);
+            setTestNote(null);
+            void sendTest(testTo, testLead.id).then((result) => {
+              setTestNote(result);
+              setTestBusy(false);
+            });
+          }}
+        >
+          {testBusy ? "Sending test…" : "Send test"}
+        </Primary>
+        {testNote && <p className={`notice ${testNote.tone}`} role="status">{testNote.text}</p>}
+      </div>
       {state.campaign?.mode === "sample" && <p className="notice warn">Sample mode records a preview only. Nothing is delivered.</p>}
       {missingOptOut > 0 && <p className="notice warn">{missingOptOut} approved emails have no opt-out line.</p>}
       {unknown && (
