@@ -641,6 +641,14 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
   color: #c4bfb4;
 }
 
+.review-row .snippet.full {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+  overflow: visible;
+  white-space: pre-wrap;
+}
+
 .detail-sheet .review-head strong {
   min-width: 0;
   overflow: hidden;
