@@ -125,9 +125,13 @@ export function quoteSheet(title: string): string {
   return `'${title.replace(/'/g, "''")}'`;
 }
 
+/** 1-based spreadsheet line. headerRow is the 0-based header index. rowIndex is 1-based among imported data rows. */
+export function sheetLine(headerRow: number, rowIndex: number): number {
+  return headerRow + 1 + rowIndex;
+}
+
 export function statusRange(sheetTitle: string, headerRow: number, columnIndex: number, rowIndex: number): string {
-  const sheetRow = headerRow + 1 + rowIndex;
-  return `${quoteSheet(sheetTitle)}!${columnLetter(columnIndex)}${sheetRow}`;
+  return `${quoteSheet(sheetTitle)}!${columnLetter(columnIndex)}${sheetLine(headerRow, rowIndex)}`;
 }
 
 export async function addSheetColumn(

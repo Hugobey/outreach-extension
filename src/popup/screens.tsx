@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { clientIdProblem, extensionChrome, oauthClientId } from "../lib/auth.ts";
 import { matchesReviewQuery, withLink } from "../lib/campaign.ts";
-import { htmlToText, parseSheetUrl } from "../lib/google.ts";
+import { htmlToText, parseSheetUrl, sheetLine } from "../lib/google.ts";
 import { appStoreTrackerLink, emailGate, isToContact } from "../lib/mapping.ts";
 import { shortAppTitle } from "../lib/names.ts";
-import { batchProgress, hasOptOut, planSend, summarize } from "../lib/queue.ts";
+import { batchProgress, hasOptOut, planSend, remainingRunMs, summarize } from "../lib/queue.ts";
 import { sanitizeMailHtml } from "../lib/signature.ts";
 import { STEPS } from "../lib/style.ts";
 import { FIELD_LABELS, type Mapping, type MappingField, type PreparedProspect } from "../lib/types.ts";
 import { MailEditor, type MailEditorHandle } from "./mail-editor.tsx";
 import { useOutreach } from "./store.tsx";
-import { Field, formatDuration, Primary, Quiet, TextButton } from "./ui.tsx";
+import { Field, formatClock, formatDuration, Primary, Quiet, TextButton } from "./ui.tsx";
 
 function confidence(mapping: Mapping): string {
   if (mapping.manual) return "Confirmed";
@@ -299,8 +299,12 @@ function ValidityIcon({ status }: { status: string }) {
   );
 }
 
-function displayName(prospect: PreparedProspect): string {
-  return prospect.fields.full_name || [prospect.fields.first_name, prospect.fields.last_name].filter(Boolean).join(" ") || prospect.fields.company_name || shortAppTitle(prospect.fields.app_name ?? "") || "Unnamed prospect";
+function contactName(prospect: PreparedProspect): string {
+  return prospect.fields.full_name || [prospect.fields.first_name, prospect.fields.last_name].filter(Boolean).join(" ") || prospect.fields.company_name || "";
+}
+
+function listTitle(prospect: PreparedProspect): string {
+  return shortAppTitle(prospect.fields.app_name || prospect.fields.app_label || "") || contactName(prospect) || "Unnamed prospect";
 }
 
 function sheetStatus(prospect: PreparedProspect): string {
@@ -342,7 +346,7 @@ export function ReviewScreen() {
   const contactRows = visible.filter((item) => isToContact(item.fields.status));
   const openRow = prospects.find((item) => item.id === openId);
   const prospect = openRow && isToContact(openRow.fields.status) ? openRow : undefined;
-  const contactIndex = prospect ? contactRows.findIndex((item) => item.id === prospect.id) : -1;
+  const headerRow = state.sheet?.headerRow ?? 0;
   const [subject, setSubject] = useState(openRow?.subject ?? "");
   const [body, setBody] = useState(openRow?.body ?? "");
   useEffect(() => {
@@ -366,10 +370,6 @@ export function ReviewScreen() {
   const toggleMessage = (id: string) => {
     setExpandedId((current) => (current === id ? "" : id));
   };
-  const openContact = (index: number) => {
-    const next = contactRows[index];
-    if (next) showLead(next.id);
-  };
   const toggleSend = (item: PreparedProspect, include: boolean) => {
     const edits = item.id === prospect?.id ? { subject, body } : undefined;
     setMessage(setReview(item.id, include ? "approved" : "pending", edits));
@@ -388,13 +388,12 @@ export function ReviewScreen() {
     : "";
   const willSendCount = prospects.filter((item) => item.review === "approved" && isToContact(item.fields.status) && item.send !== "sent").length;
 
+  const openTitle = openRow ? listTitle(openRow) : "";
+  const openPerson = openRow ? contactName(openRow) : "";
+  const openLine = openRow ? sheetLine(headerRow, openRow.rowIndex) : 0;
+
   return (
     <section className={`review-screen${openRow ? " open-detail" : ""}${mailTall ? " mail-tall" : ""}`}>
-      <div className="review-head">
-        <p className="count" data-count="reviewed">{willSendCount} marked to send</p>
-        <p className="count" data-count="leads">{prospects.length} leads</p>
-        <p className="count">{visible.length} shown</p>
-      </div>
       <div className="review-search">
         <input
           type="search"
@@ -403,14 +402,6 @@ export function ReviewScreen() {
           aria-label="Search email, name, or app"
           onChange={(event) => setQuery(event.target.value)}
         />
-      </div>
-      <div className="chips" role="group" aria-label="Filter by status">
-        <button type="button" className={statusFilter === "all" ? "chip on" : "chip"} onClick={() => updateSettings({ reviewFilter: "all" })}>All {prospects.length}</button>
-        {statuses.map(([label, count]) => (
-          <button key={label} type="button" className={statusFilter === label ? "chip on" : "chip"} onClick={() => updateSettings({ reviewFilter: label })}>
-            {label} {count}
-          </button>
-        ))}
       </div>
       <div className="actions">
         <Quiet data-action="mark-shown" onClick={() => setMessage(approveMany(shownIds))}>Mark shown to send</Quiet>
@@ -424,13 +415,16 @@ export function ReviewScreen() {
           const open = openRow?.id === item.id;
           const expanded = expandedId === item.id;
           const message = htmlToText(item.body);
-          const name = displayName(item);
+          const title = listTitle(item);
+          const person = contactName(item);
           const email = item.to || "No email";
           const mrr = mrrLabel(item.fields.estimated_mrr);
+          const line = sheetLine(headerRow, item.rowIndex);
           return (
             <article
               key={item.id}
               data-lead={item.id}
+              data-sheet-row={line}
               className={`review-row ${open ? "on" : ""} ${willSend ? "will-send" : sendable ? "hold" : "blocked"}`}
               onClick={() => showLead(item.id)}
             >
@@ -440,7 +434,7 @@ export function ReviewScreen() {
                     className="send-check"
                     type="checkbox"
                     checked={willSend}
-                    aria-label={`Include ${name} in the send`}
+                    aria-label={`Include ${title} in the send`}
                     onClick={(event) => event.stopPropagation()}
                     onChange={(event) => toggleSend(item, event.target.checked)}
                   />
@@ -449,9 +443,11 @@ export function ReviewScreen() {
                 )}
                 <div className="review-copy">
                   <div className="review-title">
-                    <span className="who-name" title={name}>{name}</span>
-                    <span className={`pill ${willSend ? "good" : sendable ? "" : "warn"}`}>{willSend ? "Send" : sendable ? "Hold" : sheetStatus(item)}</span>
+                    <span className="who-name" title={title}>{title}</span>
+                    <span className="sheet-line" title="Line on the Google Sheet">Row {line}</span>
+                    <span className={`pill ${willSend ? "good" : sendable ? "" : "warn"}`}>{willSend ? "Send" : sendable ? "To contact" : sheetStatus(item)}</span>
                   </div>
+                  {person && person !== title && <p className="who-person" title={person}>{person}</p>}
                   <p className="who-email" title={email}>{email}</p>
                   <p className="who-status">{sheetStatus(item)}</p>
                   {mrr && <p className="who-mrr" title={mrr}>{mrr}</p>}
@@ -477,7 +473,10 @@ export function ReviewScreen() {
       {openRow && (
         <aside className="detail-sheet" aria-label="Email details">
           <div className="review-head">
-            <strong title={displayName(openRow)}>{displayName(openRow)}</strong>
+            <div className="detail-title">
+              <strong title={openTitle}>{openTitle}</strong>
+              <span className="sheet-line" title="Line on the Google Sheet">Row {openLine}</span>
+            </div>
             <TextButton onClick={() => setMailTall((open) => !open)}>{mailTall ? "Show contact" : "Full height"}</TextButton>
             <TextButton onClick={() => setOpenId("")}>Close</TextButton>
           </div>
@@ -485,7 +484,7 @@ export function ReviewScreen() {
             <article className="card stack detail-facts">
               <div className="detail-id">
                 <ValidityIcon status={openRow.validation.status} />
-                <p className="meta" title={openRow.to || "No email address"}>{openRow.to || "No email address"} · {sheetStatus(openRow)}</p>
+                <p className="meta" title={openRow.to || "No email address"}>{[openPerson && openPerson !== openTitle ? openPerson : "", openRow.to || "No email address", sheetStatus(openRow)].filter(Boolean).join(" · ")}</p>
               </div>
               {detailFacts && <p className="meta">{detailFacts}</p>}
               {!!links.length && (
@@ -523,10 +522,13 @@ export function ReviewScreen() {
         </aside>
       )}
       <div className="dock">
-        <div className="pager">
-          <Quiet data-action="previous" disabled={contactIndex <= 0} onClick={() => openContact(contactIndex - 1)}>Previous</Quiet>
-          <span className="count">{contactRows.length ? Math.max(contactIndex, 0) + (contactIndex < 0 ? 0 : 1) : 0} / {contactRows.length}</span>
-          <Quiet data-action="next" disabled={contactRows.length === 0 || contactIndex >= contactRows.length - 1} onClick={() => openContact(contactIndex < 0 ? 0 : contactIndex + 1)}>Next</Quiet>
+        <div className="chips dock-filters" role="group" aria-label="Filter by status">
+          <button type="button" className={statusFilter === "all" ? "chip on" : "chip"} onClick={() => updateSettings({ reviewFilter: "all" })}>All {prospects.length}</button>
+          {statuses.map(([label, count]) => (
+            <button key={label} type="button" className={statusFilter === label ? "chip on" : "chip"} onClick={() => updateSettings({ reviewFilter: label })}>
+              {label} {count}
+            </button>
+          ))}
         </div>
         {message && <p className="notice warn" role="status">{message}</p>}
         {openRow ? (
@@ -569,6 +571,7 @@ export function SendScreen() {
   const plan = useMemo(() => planSend({ campaign: state.campaign, queue: state.queue, settings: state.settings, suppression: state.suppression }, Date.now()), [state]);
   const prospects = state.campaign?.prospects ?? [];
   const progress = batchProgress(state.queue);
+  const queuedCount = prospects.filter((item) => item.send === "queued").length;
   const inQueue = prospects.filter((item) => item.send === "queued" || item.send === "sending").length;
   const sent = prospects.filter((item) => item.send === "sent").length;
   const failed = prospects.filter((item) => item.send === "failed").length;
@@ -582,6 +585,21 @@ export function SendScreen() {
   const missingOptOut = prospects.filter((prospect) => prospect.review === "approved" && !hasOptOut(prospect.body)).length;
   const unknown = prospects.find((prospect) => prospect.send === "unknown");
   const testLead = prospects.find((item) => item.review === "approved" && isToContact(item.fields.status) && item.send !== "sent");
+  const runLive = (state.queue.running || state.queue.paused) && (queuedCount > 0 || Boolean(sending));
+  const timerMs = runLive
+    ? remainingRunMs({
+        queued: queuedCount,
+        sending: Boolean(sending),
+        nextSendAt: state.queue.nextSendAt,
+        now,
+        intervalSeconds: state.settings.intervalSeconds,
+        jitterSeconds: state.settings.jitterSeconds,
+      })
+    : plan.estimatedMs;
+  const timerLabel = finished ? "This run is done" : state.queue.paused && runLive ? "Paused" : working ? "Time left in this run" : "Estimated time";
+  const pace = state.settings.jitterSeconds > 0
+    ? `One message every ${state.settings.intervalSeconds}s, plus up to ${state.settings.jitterSeconds}s.`
+    : `One message every ${state.settings.intervalSeconds}s.`;
   useEffect(() => {
     if (!working) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -590,6 +608,19 @@ export function SendScreen() {
   return (
     <section className="stack">
       <h1>Send approved mail</h1>
+      <div className="send-timer">
+        <p className="send-timer-label">{timerLabel}</p>
+        <p className="send-timer-clock" aria-label={formatDuration(timerMs)}>{formatClock(timerMs)}</p>
+        <p className="send-timer-note">
+          {finished
+            ? "Nothing left to send in this run."
+            : !runLive && plan.willSend === 0
+              ? "Nothing is selected for this run."
+              : !runLive && timerMs === 0
+                ? "One message. It leaves as soon as the queue starts."
+                : `${pace} Gmail accepting a message does not mean it reaches the inbox.`}
+        </p>
+      </div>
       {showWork && (
         <div className="send-work" aria-live="polite">
           <div className="send-work-head">
@@ -630,7 +661,6 @@ export function SendScreen() {
         />
       </Field>
       <p className="lede">{plan.willSend} selected {plan.willSend === 1 ? "email is" : "emails are"} in this run. {inQueue === 0 ? "The queue fills when you start." : `${inQueue} ${inQueue === 1 ? "is" : "are"} lined up now.`}{plan.heldByLimit ? ` ${plan.heldByLimit} selected ${plan.heldByLimit === 1 ? "email waits" : "emails wait"} for a later day.` : ""}</p>
-      <p className="lede">About {formatDuration(plan.estimatedMs)} for this run. Messages leave one at a time, {state.settings.intervalSeconds}s apart, plus up to {state.settings.jitterSeconds}s. Gmail accepting a message does not mean it reaches the inbox.</p>
       <div className="card stack test-send">
         <p className="label">Send a test</p>
         <Field label="Email">

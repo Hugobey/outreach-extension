@@ -515,7 +515,6 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
             campaign = { ...campaign, prospects };
           }
           update({ sheet: loaded.sheet, mappings: loaded.mappings, campaign });
-          setNotice({ tone: "info", text: `${loaded.sheet.rows.length} leads.` });
         } catch (error) {
           fail(error);
         } finally {

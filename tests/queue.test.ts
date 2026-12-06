@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildRawMessage } from "../src/lib/mime.ts";
-import { classifyGmailFailure, columnLetter, decodeRfc2047, draftText, htmlToText, parseRetryAfter, parseSheetUrl, statusRange } from "../src/lib/google.ts";
-import { batchProgress, planSend, reduceQueue, type QueueEvent } from "../src/lib/queue.ts";
+import { classifyGmailFailure, columnLetter, decodeRfc2047, draftText, htmlToText, parseRetryAfter, parseSheetUrl, sheetLine, statusRange } from "../src/lib/google.ts";
+import { batchProgress, planSend, reduceQueue, remainingRunMs, type QueueEvent } from "../src/lib/queue.ts";
 import { sampleLookup, validateEmail, type DnsAnswer } from "../src/lib/validate-email.ts";
 import { emptyQueue } from "../src/lib/storage.ts";
 import { DEFAULT_SETTINGS } from "../src/lib/style.ts";
@@ -71,6 +71,37 @@ test("a second start does not queue the same prospect twice", () => {
   const again = reduceQueue(started, { type: "start", now: NOW + 10 });
   assert.equal(again, started);
   assert.equal(again.campaign?.prospects.filter((item) => item.send === "queued").length, 1);
+});
+
+test("the send estimate counts the waits between messages in this run", () => {
+  const settings = { ...DEFAULT_SETTINGS, intervalSeconds: 45, jitterSeconds: 10, dailyLimit: 2 };
+  const one = planSend(snapshot([prospect({})], { settings }), NOW);
+  assert.equal(one.willSend, 1);
+  assert.equal(one.estimatedMs, 0);
+  const two = planSend(
+    snapshot(
+      [
+        prospect({ id: "a", rowIndex: 1 }),
+        prospect({ id: "b", rowIndex: 2, to: "ada@pico.example" }),
+        prospect({ id: "c", rowIndex: 3, to: "lee@pico.example" }),
+      ],
+      { settings },
+    ),
+    NOW,
+  );
+  assert.equal(two.willSend, 2);
+  assert.equal(two.heldByLimit, 1);
+  assert.equal(two.estimatedMs, 50_000);
+  assert.equal(
+    remainingRunMs({ queued: 2, sending: false, nextSendAt: NOW + 20_000, now: NOW, intervalSeconds: 45, jitterSeconds: 10 }),
+    70_000,
+  );
+  assert.equal(
+    remainingRunMs({ queued: 2, sending: true, nextSendAt: NOW, now: NOW, intervalSeconds: 45, jitterSeconds: 10 }),
+    100_000,
+  );
+  assert.equal(sheetLine(0, 1), 2);
+  assert.equal(sheetLine(2, 1), 4);
 });
 
 test("a row that is not marked to contact is not queued", () => {

@@ -110,7 +110,6 @@ export function planSend(snapshot: QueueSnapshot, now: number): SendPlan {
   const room = remainingToday(snapshot.queue, snapshot.settings, now);
   const willSend = Math.min(pool.length, room);
   const heldByLimit = Math.max(0, pool.length - room);
-  const gap = snapshot.settings.intervalSeconds + snapshot.settings.jitterSeconds / 2;
   return {
     approved: approved.length,
     valid,
@@ -120,8 +119,34 @@ export function planSend(snapshot: QueueSnapshot, now: number): SendPlan {
     alreadySent,
     willSend,
     heldByLimit,
-    estimatedMs: willSend <= 1 ? 0 : (willSend - 1) * gap * 1000,
+    estimatedMs: estimateRunMs(willSend, snapshot.settings),
   };
+}
+
+/** Average gap between messages: the set interval plus half the random delay. */
+export function gapMs(settings: Pick<Settings, "intervalSeconds" | "jitterSeconds">): number {
+  return (settings.intervalSeconds + settings.jitterSeconds / 2) * 1000;
+}
+
+/** Time for the waits between messages. One message has no wait. Cap-held mail is not included. */
+export function estimateRunMs(count: number, settings: Pick<Settings, "intervalSeconds" | "jitterSeconds">): number {
+  return count <= 1 ? 0 : (count - 1) * gapMs(settings);
+}
+
+/** Remaining estimate while a run is in progress. The message currently sending has no wait of its own. */
+export function remainingRunMs(input: {
+  queued: number;
+  sending: boolean;
+  nextSendAt: number;
+  now: number;
+  intervalSeconds: number;
+  jitterSeconds: number;
+}): number {
+  const gap = gapMs(input);
+  if (input.sending) return input.queued * gap;
+  if (input.queued <= 0) return 0;
+  const wait = Math.max(0, input.nextSendAt - input.now);
+  return wait + Math.max(0, input.queued - 1) * gap;
 }
 
 function withProspect(snapshot: QueueSnapshot, id: string, patch: Partial<PreparedProspect>): QueueSnapshot {
