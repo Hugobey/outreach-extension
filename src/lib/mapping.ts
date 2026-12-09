@@ -1,5 +1,5 @@
 import { slugify } from "./names.ts";
-import { FIELD_IDS, type CanonicalField, type Mapping, type MappingField, type SavedMapping } from "./types.ts";
+import { FIELD_IDS, FIELD_LABELS, type CanonicalField, type Mapping, type MappingField, type SavedMapping, type SheetBaseline, type SheetChange } from "./types.ts";
 
 const SYNONYMS: Record<CanonicalField, string[]> = {
   email: ["email", "e mail", "email address", "contact email", "target email", "mail"],
@@ -38,7 +38,19 @@ const SYNONYMS: Record<CanonicalField, string[]> = {
     "est. revenue",
   ],
   status: ["status", "outreach status", "email status", "lead status", "crm status", "statut", "etat"],
-  last_contacted: ["last contacted", "last contact", "last contact date", "contacted on", "date contacted", "dernier contact", "date de contact"],
+  last_contacted: [
+    "last contacted",
+    "last contact",
+    "last contact date",
+    "first contacted",
+    "first contact",
+    "first contact date",
+    "contacted on",
+    "date contacted",
+    "dernier contact",
+    "date de contact",
+    "premier contact",
+  ],
 };
 
 const INDUSTRY_HINT =
@@ -266,6 +278,25 @@ function scoreColumn(header: string, values: string[]): Scored[] {
     .sort((a, b) => b.score - a.score || a.field.localeCompare(b.field));
 }
 
+function bareHeader(column: string): string {
+  return normalizeHeader(column.replace(/ \(\d+\)$/, ""));
+}
+
+function contactDateHeader(column: string): boolean {
+  return headerScore(bareHeader(column), "last_contacted") >= 0.84;
+}
+
+export function contactDateColumns(columns: string[]): string[] {
+  return columns.filter((column) => contactDateHeader(column));
+}
+
+function dateRivals(scored: { column: string; ranked: Scored[] }[], column: string): Scored[] {
+  return scored
+    .filter((item) => item.column !== column)
+    .map((item) => item.ranked.find((ranked) => ranked.field === "last_contacted" && ranked.header >= 0.84))
+    .filter((item): item is Scored => Boolean(item));
+}
+
 function uniqueHeaders(headers: string[]): string[] {
   const seen = new Map<string, number>();
   return headers.map((header) => {
@@ -294,6 +325,13 @@ export function suggestMappings(headers: string[], rows: string[][]): Mapping[] 
 
   for (const pair of pairs) {
     if (assigned.has(pair.column) || used.has(pair.field) || pair.score < 0.5) continue;
+    if (pair.field === "last_contacted") {
+      const rivals = dateRivals(scored, pair.column);
+      const rivalHasDates = rivals.some((item) => item.sample >= 0.6);
+      // An empty new "Last contacted" header must not take the date away from the column that already holds dates.
+      // Two filled date columns, or two empty ones, wait for a choice.
+      if (rivals.length && !(pair.sample >= 0.6 && !rivalHasDates)) continue;
+    }
     const header = normalizeHeader(pair.column.replace(/ \(\d+\)$/, ""));
     const columnScore = scored.find((item) => item.column === pair.column);
     let ambiguous = pair.header >= 0.84 && conflictsWithValues(columnScore?.ranked ?? [], pair);
@@ -324,11 +362,12 @@ export function suggestMappings(headers: string[], rows: string[][]): Mapping[] 
     used.add(pair.field);
   }
 
+  const dateColumns = columns.filter((column) => contactDateHeader(column));
+  const chosenDate = dateColumns.find((column) => assigned.get(column)?.field === "last_contacted");
   return columns.map((column) => {
     const existing = assigned.get(column);
-    if (existing) return existing;
-    const samples = scored.find((item) => item.column === column)?.samples ?? [];
-    return {
+    const samples = existing?.samples ?? scored.find((item) => item.column === column)?.samples ?? [];
+    let mapping: Mapping = existing ?? {
       column,
       field: "custom",
       customKey: uniqueCustomKey(slugify(column), assigned),
@@ -338,6 +377,19 @@ export function suggestMappings(headers: string[], rows: string[][]): Mapping[] 
       reason: "No confident match. Kept as a custom field.",
       samples,
     };
+    if (dateColumns.length >= 2 && dateColumns.includes(column)) {
+      mapping = {
+        ...mapping,
+        ambiguous: true,
+        reason:
+          mapping.field === "last_contacted"
+            ? "Another column also looks like a contact date. Confirm this is the one that receives the send date."
+            : chosenDate
+              ? `This also looks like a contact date. Send dates stay on “${chosenDate}” until you choose this column.`
+              : "This sheet has more than one contact-date column. Choose which one receives the send date.",
+      };
+    }
+    return mapping;
   });
 }
 
@@ -379,6 +431,13 @@ export function assignField(mappings: Mapping[], column: string, field: MappingF
   });
 }
 
+export function dateGate(mappings: Mapping[]): { ok: boolean; message: string } {
+  const dates = contactDateColumns(mappings.map((mapping) => mapping.column));
+  if (dates.length < 2) return { ok: true, message: "" };
+  if (mappings.some((mapping) => mapping.field === "last_contacted")) return { ok: true, message: "" };
+  return { ok: false, message: "Choose which column receives the send date. This sheet has more than one." };
+}
+
 export function emailGate(mappings: Mapping[]): { ok: boolean; message: string } {
   const email = mappings.find((mapping) => mapping.field === "email");
   if (!email) return { ok: false, message: "Choose the email column before continuing." };
@@ -407,6 +466,33 @@ export function keepColumnMappings(existing: Mapping[], suggested: Mapping[]): M
   });
 }
 
+/** A new column cannot take a field that an existing column already has. */
+export function holdMappedFields(existing: Mapping[], suggested: Mapping[]): Mapping[] {
+  const kept = keepColumnMappings(existing, suggested);
+  const heldFields = new Set(
+    kept
+      .filter((item) => {
+        const prior = existing.find((mapping) => mapping.column === item.column);
+        return prior && prior.field === item.field && prior.field !== "custom" && prior.field !== "ignore";
+      })
+      .map((item) => item.field),
+  );
+  return kept.map((item) => {
+    const prior = existing.find((mapping) => mapping.column === item.column);
+    if (prior || item.field === "custom" || item.field === "ignore" || !heldFields.has(item.field)) return item;
+    const owner = kept.find((mapping) => mapping.field === item.field && existing.some((prev) => prev.column === mapping.column));
+    const label = FIELD_LABELS[item.field];
+    return {
+      ...item,
+      field: "custom",
+      customKey: slugify(item.column),
+      ambiguous: true,
+      manual: false,
+      reason: `${label} is already mapped to “${owner?.column ?? "another column"}”.`,
+    };
+  });
+}
+
 export function applySavedMapping(mappings: Mapping[], saved: SavedMapping): Mapping[] {
   let next = mappings;
   for (const assignment of saved.assignments) {
@@ -429,6 +515,7 @@ export function withTrackedColumns(sheet: { headers: string[]; rows: string[][] 
   ];
   for (const spec of specs) {
     if (next.some((mapping) => mapping.field === spec.field)) continue;
+    if (spec.field === "last_contacted" && contactDateColumns(headers).length >= 2) continue;
     let name = spec.header;
     let count = 2;
     while (headers.includes(name)) {
@@ -450,6 +537,131 @@ export function withTrackedColumns(sheet: { headers: string[]; rows: string[][] 
     added.push(name);
   }
   return { headers, rows, mappings: next, added };
+}
+
+function cellHash(value: string): string {
+  let hash = 5381;
+  const text = value.trim();
+  for (let index = 0; index < text.length; index += 1) hash = Math.imul(hash, 33) + text.charCodeAt(index);
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+export function columnDigest(values: string[]): string {
+  return values.map((value) => cellHash(value)).join("");
+}
+
+const QUIET_FIELDS = new Set<MappingField>(["status", "last_contacted"]);
+
+export function captureBaseline(
+  sheet: { spreadsheetId: string; sheetTitle: string; headers: string[]; rows: string[][] },
+  mappings: Mapping[],
+): SheetBaseline {
+  return {
+    spreadsheetId: sheet.spreadsheetId,
+    sheetTitle: sheet.sheetTitle,
+    headers: sheet.headers.slice(),
+    rowCount: sheet.rows.length,
+    columns: sheet.headers.map((column, index) => ({
+      column,
+      index,
+      field: mappings.find((mapping) => mapping.column === column)?.field ?? "custom",
+      digest: columnDigest(sheet.rows.map((row) => row[index] ?? "")),
+    })),
+  };
+}
+
+export function baselineSignature(baseline: SheetBaseline | null): string {
+  if (!baseline) return "";
+  return [
+    baseline.spreadsheetId,
+    baseline.sheetTitle,
+    String(baseline.rowCount),
+    baseline.headers.join("\t"),
+    baseline.columns.map((column) => `${column.index}:${column.column}:${column.field}:${column.digest}`).join("|"),
+  ].join("\n");
+}
+
+export function diffSheet(baseline: SheetBaseline, headers: string[], rows: string[][]): SheetChange[] {
+  const changes: SheetChange[] = [];
+  const currentIndex = new Map(headers.map((header, index) => [header, index]));
+  for (const column of baseline.columns) {
+    if (!currentIndex.has(column.column)) {
+      changes.push({ kind: "removed", column: column.column, detail: `“${column.column}” was removed.` });
+    }
+  }
+  headers.forEach((header, index) => {
+    const prior = baseline.columns.find((column) => column.column === header);
+    if (!prior) {
+      changes.push({ kind: "added", column: header, detail: `“${header}” is a new column.` });
+      return;
+    }
+    if (prior.index !== index) changes.push({ kind: "moved", column: header, detail: `“${header}” moved.` });
+    if (QUIET_FIELDS.has(prior.field)) return;
+    const overlap = Math.min(baseline.rowCount, rows.length);
+    const nextDigest = columnDigest(rows.slice(0, overlap).map((row) => row[index] ?? ""));
+    if (prior.digest.slice(0, overlap * 8) !== nextDigest) {
+      changes.push({ kind: "data", column: header, detail: `“${header}” has different values.` });
+    }
+  });
+  return changes;
+}
+
+export function unconfirmedDateColumns(headers: string[], mappings: Mapping[]): SheetChange[] {
+  const dates = contactDateColumns(headers);
+  if (dates.length < 2) return [];
+  const chosen = mappings.find((mapping) => mapping.field === "last_contacted");
+  if (chosen?.manual) return [];
+  if (chosen) {
+    return dates
+      .filter((column) => column !== chosen.column)
+      .map((column) => ({
+        kind: "conflict" as const,
+        column,
+        detail: `“${column}” also looks like a contact date. Send dates stay on “${chosen.column}” until you choose otherwise.`,
+      }));
+  }
+  return [
+    {
+      kind: "conflict",
+      column: dates[0] ?? "",
+      detail: `${dates.map((column) => `“${column}”`).join(" and ")} both look like the send date. Choose one before sending.`,
+    },
+  ];
+}
+
+export function reviewSheetChanges(
+  baseline: SheetBaseline | null,
+  sheet: { spreadsheetId: string; sheetTitle: string; headers: string[]; rows: string[][] },
+  mappings: Mapping[],
+): SheetChange[] {
+  const sameDoc = Boolean(baseline && baseline.spreadsheetId === sheet.spreadsheetId && baseline.sheetTitle === sheet.sheetTitle);
+  const structural = sameDoc && baseline ? diffSheet(baseline, sheet.headers, sheet.rows) : [];
+  const sameLayout = sameDoc && baseline?.headers.join("\n") === sheet.headers.join("\n");
+  if (sameLayout) return structural;
+  const named = new Set(structural.map((item) => item.column));
+  const conflict = unconfirmedDateColumns(sheet.headers, mappings).filter((item) => !named.has(item.column));
+  return [...structural, ...conflict];
+}
+
+function nameList(names: string[]): string {
+  if (names.length <= 6) return names.join(", ");
+  return `${names.slice(0, 6).join(", ")}, and ${names.length - 6} more`;
+}
+
+export function describeSheetChanges(changes: SheetChange[]): string[] {
+  const lines: string[] = [];
+  const group = (kind: SheetChange["kind"], label: string) => {
+    const names = changes.filter((item) => item.kind === kind).map((item) => item.column);
+    if (names.length) lines.push(`${label}: ${nameList(names)}.`);
+  };
+  group("added", "Added column");
+  group("removed", "Removed column");
+  group("moved", "Moved column");
+  group("data", "Data changed");
+  for (const item of changes) {
+    if (item.kind === "conflict") lines.push(item.detail);
+  }
+  return lines;
 }
 
 export function extractTable(values: string[][]): { headers: string[]; rows: string[][]; headerRow: number } {

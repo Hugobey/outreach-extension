@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { clientIdProblem, extensionChrome, oauthClientId } from "../lib/auth.ts";
 import { matchesReviewQuery, withLink } from "../lib/campaign.ts";
 import { htmlToText, parseSheetUrl, sheetLine } from "../lib/google.ts";
-import { appStoreTrackerLink, emailGate, isToContact } from "../lib/mapping.ts";
+import { appStoreTrackerLink, dateGate, describeSheetChanges, emailGate, isToContact } from "../lib/mapping.ts";
 import { shortAppTitle } from "../lib/names.ts";
 import { batchProgress, hasOptOut, planSend, remainingRunMs, summarize } from "../lib/queue.ts";
 import { sanitizeMailHtml } from "../lib/signature.ts";
@@ -120,9 +120,26 @@ export function ImportScreen() {
   );
 }
 
+export function MappingCheck() {
+  const { state, go, acceptSheetMapping, busy } = useOutreach();
+  const changes = state.sheetChanges ?? [];
+  if (!changes.length) return null;
+  return (
+    <div className="card stack sheet-check" role="status">
+      <p>The sheet changed. Confirm the mapping before the next send.</p>
+      {describeSheetChanges(changes).map((line) => <p key={line} className="lede">{line}</p>)}
+      <div className="actions">
+        {state.step !== "map" && <Quiet onClick={() => go("map")}>Review mapping</Quiet>}
+        <Primary disabled={Boolean(busy)} onClick={() => acceptSheetMapping()}>Keep this mapping</Primary>
+      </div>
+    </div>
+  );
+}
+
 export function MapScreen() {
   const { state, setMapping, saveMappingPreset, ensureTrackedColumns, refreshFromSheet, go, busy } = useOutreach();
   const gate = emailGate(state.mappings);
+  const dates = dateGate(state.mappings);
   const status = state.mappings.find((mapping) => mapping.field === "status");
   const contacted = state.mappings.find((mapping) => mapping.field === "last_contacted");
   const continueNext = async () => {
@@ -134,7 +151,7 @@ export function MapScreen() {
       <h1>Map the columns</h1>
       <p className="lede">{state.sheet?.title} · {state.sheet?.sheetTitle} · {state.sheet?.rows.length ?? 0} leads</p>
       {state.sheet?.mode === "live" && <Quiet data-action="refresh-sheet" disabled={Boolean(busy)} onClick={() => void refreshFromSheet()}>{busy || "Update from sheet"}</Quiet>}
-      <p className="lede">Only a status of “to contact” can be sent. After a send, that cell becomes “sent” and Last contacted gets the date.</p>
+      <p className="lede">Only a status of “to contact” can be sent. After a send, that cell becomes “Sent” and the contact-date column gets the date.</p>
       {status ? <p className="lede">Status column: {status.column}.</p> : <p className="lede">Status is not mapped yet. Continue adds it.</p>}
       {contacted ? <p className="lede">Last contacted column: {contacted.column}.</p> : <p className="lede">Last contacted is not mapped yet. Continue adds it.</p>}
       {state.mappings.map((mapping) => (
@@ -154,9 +171,10 @@ export function MapScreen() {
         </article>
       ))}
       {!gate.ok && <p className="notice warn" role="status">{gate.message}</p>}
+      {!dates.ok && <p className="notice warn" role="status">{dates.message}</p>}
       <div className="actions">
         <Quiet onClick={saveMappingPreset}>Save this mapping</Quiet>
-        <Primary data-action="continue" disabled={!gate.ok || Boolean(busy)} onClick={() => void continueNext()}>{busy || "Continue"}</Primary>
+        <Primary data-action="continue" disabled={!gate.ok || !dates.ok || Boolean(busy)} onClick={() => void continueNext()}>{busy || "Continue"}</Primary>
       </div>
     </section>
   );
@@ -531,6 +549,7 @@ export function ReviewScreen() {
           ))}
         </div>
         {message && <p className="notice warn" role="status">{message}</p>}
+        {state.sheetChanges.length > 0 && <p className="notice warn" role="status">The sheet changed. Confirm the mapping before queueing.</p>}
         {openRow ? (
           <Primary
             data-action="select-lead"
@@ -544,7 +563,7 @@ export function ReviewScreen() {
             Select lead
           </Primary>
         ) : (
-          <Primary data-action="to-send" disabled={willSendCount === 0} onClick={() => go("send")}>
+          <Primary data-action="to-send" disabled={willSendCount === 0 || state.sheetChanges.length > 0} onClick={() => go("send")}>
             {willSendCount === 1 ? "Add 1 lead to the queue" : `Add ${willSendCount} leads to the queue`}
           </Primary>
         )}
@@ -702,12 +721,13 @@ export function SendScreen() {
           <Quiet onClick={() => void resolveUnknown(unknown.id)}>Check Sent, then decide</Quiet>
         </div>
       )}
+      {state.sheetChanges.length > 0 && <p className="notice warn" role="status">The sheet changed. Confirm the mapping before sending.</p>}
       <label className="check">
         <input data-action="send-confirm" type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
         I intend to send these messages, and I can pause or stop the queue.
       </label>
       <div className="actions">
-        <Primary data-action="start-send" disabled={!confirmed || plan.willSend === 0 || state.queue.running || Boolean(busy)} onClick={() => void startQueue()}>
+        <Primary data-action="start-send" disabled={!confirmed || plan.willSend === 0 || state.queue.running || Boolean(busy) || state.sheetChanges.length > 0} onClick={() => void startQueue()}>
           {state.queue.running ? "Queue running" : "Start queue"}
         </Primary>
         <Quiet data-action="pause" onClick={() => void queueCommand("queue:pause")}>Pause</Quiet>

@@ -23,6 +23,8 @@ export function initialState(): PersistedState {
     templateId: "intro",
     sheet: null,
     mappings: [],
+    sheetBaseline: null,
+    sheetChanges: [],
     campaign: null,
     queue: emptyQueue(),
     history: [],
@@ -123,6 +125,8 @@ export async function loadState(): Promise<PersistedState> {
       ...saved,
       settings: { ...DEFAULT_SETTINGS, ...saved.settings },
       queue: { ...emptyQueue(), ...saved.queue },
+      sheetBaseline: saved.sheetBaseline ?? null,
+      sheetChanges: Array.isArray(saved.sheetChanges) ? saved.sheetChanges : [],
       version: 1,
     });
   } catch {

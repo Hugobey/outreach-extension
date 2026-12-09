@@ -185,6 +185,10 @@ a { color: var(--ice); }
   color: var(--muted);
 }
 
+.sheet-check { margin: 0 16px 8px; }
+
+.sheet-check .lede { margin: 0; }
+
 .notice.warn { color: var(--amber); }
 .notice.error { color: var(--danger); }
 .notice.info { color: var(--text); }

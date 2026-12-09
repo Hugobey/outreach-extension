@@ -173,6 +173,21 @@ export type SheetData = {
   headerRow?: number;
 };
 
+export type SheetChange = {
+  kind: "added" | "removed" | "moved" | "data" | "conflict";
+  column: string;
+  detail: string;
+};
+
+/** Confirmed headers and cell digests for one tab. A later read is compared with this. */
+export type SheetBaseline = {
+  spreadsheetId: string;
+  sheetTitle: string;
+  headers: string[];
+  rowCount: number;
+  columns: { column: string; index: number; field: MappingField; digest: string }[];
+};
+
 export type Account = {
   email: string;
   connectedAt: number;
@@ -211,6 +226,8 @@ export type PersistedState = {
   templateId: string;
   sheet: SheetData | null;
   mappings: Mapping[];
+  sheetBaseline: SheetBaseline | null;
+  sheetChanges: SheetChange[];
   campaign: Campaign | null;
   queue: QueueMeta;
   history: CampaignSummary[];

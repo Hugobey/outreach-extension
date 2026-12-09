@@ -163,6 +163,33 @@ export function prospectStatusA1(input: {
   return prospectCellA1({ ...input, field: "status" });
 }
 
+/** Point queued writes at the current header positions. An inserted column must not inherit an old A1. */
+export function refreshWriteTargets(prospects: PreparedProspect[], sheet: SheetData, mappings: Mapping[]): PreparedProspect[] {
+  let changed = false;
+  const headerRow = sheet.headerRow ?? 0;
+  const next = prospects.map((prospect) => {
+    const statusA1 = prospectStatusA1({
+      headers: sheet.headers,
+      mappings,
+      sheetTitle: sheet.sheetTitle,
+      headerRow,
+      rowIndex: prospect.rowIndex,
+    });
+    const lastContactedA1 = prospectCellA1({
+      field: "last_contacted",
+      headers: sheet.headers,
+      mappings,
+      sheetTitle: sheet.sheetTitle,
+      headerRow,
+      rowIndex: prospect.rowIndex,
+    });
+    if (statusA1 === prospect.statusA1 && lastContactedA1 === prospect.lastContactedA1) return prospect;
+    changed = true;
+    return { ...prospect, statusA1, lastContactedA1 };
+  });
+  return changed ? next : prospects;
+}
+
 /** Status cell written after Gmail accepts a send. Matches the CRM dropdown. */
 export const SHEET_STATUS_SENT = "Sent";
 

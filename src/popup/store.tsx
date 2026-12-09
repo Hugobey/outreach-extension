@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { clientIdProblem, extensionChrome, getAuthToken, oauthClientId, sendCommand, signOutGoogle } from "../lib/auth.ts";
-import { applyLiveStatuses, buildProspect, SHEET_STATUS_SENT, sheetDate, syncPreparedRows, writeLocalColumn } from "../lib/campaign.ts";
+import { applyLiveStatuses, buildProspect, refreshWriteTargets, SHEET_STATUS_SENT, sheetDate, syncPreparedRows, writeLocalColumn } from "../lib/campaign.ts";
 import {
   addSheetColumn,
   gmailAddress,
@@ -11,13 +11,13 @@ import {
   readGrid,
   type SpreadsheetFile,
 } from "../lib/google.ts";
-import { applySavedMapping, assignField, emailGate, extractTable, findSavedMapping, isToContact, keepColumnMappings, normalizeEmail, suggestMappings, withTrackedColumns } from "../lib/mapping.ts";
+import { applySavedMapping, assignField, baselineSignature, captureBaseline, dateGate, emailGate, extractTable, findSavedMapping, holdMappedFields, isToContact, normalizeEmail, reviewSheetChanges, suggestMappings, withTrackedColumns } from "../lib/mapping.ts";
 import { planSend, reduceQueue, summarize, type QueueEvent } from "../lib/queue.ts";
 import { SAMPLE_OPT_OUT, AWKWARD_SAMPLE, STANDARD_SAMPLE } from "../lib/sample.ts";
 import { loadState, saveState, STORAGE_KEY } from "../lib/storage.ts";
 import { sanitizeMailHtml, usableSenderName } from "../lib/signature.ts";
 import { LOCKED_RULES, withVariants } from "../lib/style.ts";
-import type { Campaign, Mapping, MappingField, PersistedState, PreparedProspect, QueueSnapshot, Rule, Settings, SheetData, StepId, Template } from "../lib/types.ts";
+import type { Campaign, Mapping, MappingField, PersistedState, PreparedProspect, QueueSnapshot, Rule, Settings, SheetBaseline, SheetChange, SheetData, StepId, Template } from "../lib/types.ts";
 import { sampleLookup, validateEmail } from "../lib/validate-email.ts";
 import { lookupDns } from "../lib/validate-email.ts";
 
@@ -38,6 +38,7 @@ type StoreValue = {
   sheetTabs: (spreadsheetId: string) => Promise<{ title: string; tabs: { title: string; sheetId: number }[] }>;
   importSheet: (spreadsheetId: string, spreadsheetTitle: string, sheetTitle: string) => Promise<void>;
   setMapping: (column: string, field: MappingField) => void;
+  acceptSheetMapping: () => void;
   ensureTrackedColumns: () => Promise<void>;
   saveMappingPreset: () => void;
   chooseTemplate: (id: string) => void;
@@ -147,14 +148,56 @@ function explainGoogle(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong.";
 }
 
-async function fetchLiveTable(sheet: SheetData, mappings: Mapping[]): Promise<{ sheet: SheetData; mappings: Mapping[] }> {
+function sameChanges(left: SheetChange[], right: SheetChange[]): boolean {
+  if (left.length !== right.length) return false;
+  return left.every((item, index) => item.kind === right[index]?.kind && item.column === right[index]?.column && item.detail === right[index]?.detail);
+}
+
+function sameMappingChoice(left: Mapping[], right: Mapping[]): boolean {
+  if (left.length !== right.length) return false;
+  return left.every((item, index) => item.column === right[index]?.column && item.field === right[index]?.field && item.ambiguous === right[index]?.ambiguous && item.reason === right[index]?.reason && item.manual === right[index]?.manual);
+}
+
+function sheetSignature(headers: string[], rows: string[][]): string {
+  return `${headers.join("\t")}\n${rows.map((row) => row.join("\t")).join("\n")}`;
+}
+
+function finishAdopt(
+  sheet: SheetData,
+  mappings: Mapping[],
+  baseline: SheetBaseline | null,
+): {
+  sheet: SheetData;
+  mappings: Mapping[];
+  changes: SheetChange[];
+  baseline: SheetBaseline | null;
+  added: string[];
+  preview: { headers: string[]; rows: string[][]; mappings: Mapping[] };
+} {
+  const changes = reviewSheetChanges(baseline, sheet, mappings);
+  const preview = withTrackedColumns(sheet, mappings);
+  const sameDoc = Boolean(baseline && baseline.spreadsheetId === sheet.spreadsheetId && baseline.sheetTitle === sheet.sheetTitle);
+  const nextBaseline =
+    sheet.mode !== "live" || changes.length > 0
+      ? baseline
+      : !baseline || sameDoc
+        ? captureBaseline(sheet, mappings.filter((item) => sheet.headers.includes(item.column)))
+        : baseline;
+  return { sheet, mappings, changes, baseline: nextBaseline, added: preview.added, preview };
+}
+
+async function fetchLiveTable(
+  sheet: SheetData,
+  mappings: Mapping[],
+  baseline: SheetBaseline | null,
+): Promise<{ sheet: SheetData; mappings: Mapping[]; changes: SheetChange[]; baseline: SheetBaseline | null; added: string[] }> {
   const token = await getAuthToken(false);
   const grid = await readGrid(token, sheet.spreadsheetId, sheet.sheetTitle);
   const table = extractTable(grid);
   if (!table.headers.length) throw new Error("That tab does not have a header row.");
-  const suggested = suggestMappings(table.headers, table.rows);
-  const next: SheetData = { ...sheet, headers: table.headers, rows: table.rows, headerRow: table.headerRow };
-  return trackedSheet(next, keepColumnMappings(mappings, suggested));
+  const held = holdMappedFields(mappings, suggestMappings(table.headers, table.rows));
+  const raw: SheetData = { ...sheet, headers: table.headers, rows: table.rows, headerRow: table.headerRow };
+  return finishAdopt(raw, held, baseline);
 }
 
 async function validateFreshProspects(sheet: SheetData, prospects: PreparedProspect[], knownIds: Set<string>): Promise<PreparedProspect[]> {
@@ -316,7 +359,7 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
         const suppression = state.suppression.some((entry) => entry.email === SAMPLE_OPT_OUT)
           ? state.suppression
           : [...state.suppression, { email: SAMPLE_OPT_OUT, reason: "Sample opt-out", addedAt: new Date().toISOString().slice(0, 10) }];
-        update({ sheet: tracked.sheet, mappings: tracked.mappings, suppression, step: "map", campaign: null });
+        update({ sheet: tracked.sheet, mappings: tracked.mappings, suppression, step: "map", campaign: null, sheetChanges: [] });
         setNotice({
           tone: "info",
           text: saved ? `Applied your saved mapping “${saved.name}”.` : "Sample prospects loaded. Nothing is fetched from Google.",
@@ -339,8 +382,10 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
           if (!table.headers.length) throw new Error("That tab does not have a header row.");
           let mappings = suggestMappings(table.headers, table.rows);
           const saved = findSavedMapping(state.savedMappings, table.headers);
-          if (saved) mappings = applySavedMapping(mappings, saved);
-          const sheet: SheetData = {
+          const sameDoc = state.sheet?.mode === "live" && state.sheet.spreadsheetId === spreadsheetId && state.sheet.sheetTitle === sheetTitle;
+          if (sameDoc) mappings = holdMappedFields(state.mappings, mappings);
+          else if (saved) mappings = applySavedMapping(mappings, saved);
+          const raw: SheetData = {
             spreadsheetId,
             title: spreadsheetTitle,
             sheetTitle,
@@ -349,24 +394,32 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
             mode: "live",
             headerRow: table.headerRow,
           };
-          const tracked = trackedSheet(sheet, mappings);
+          const adopted = finishAdopt(raw, mappings, sameDoc ? state.sheetBaseline : null);
           let columnNote = "";
-          if (tracked.added.length) {
+          let baseline = adopted.baseline;
+          let sheet = adopted.sheet;
+          let nextMappings = adopted.mappings;
+          if (adopted.added.length && adopted.changes.length === 0) {
             try {
-              const start = sheet.headers.length;
-              for (let index = 0; index < tracked.added.length; index += 1) {
-                await addSheetColumn(token, spreadsheetId, sheetTitle, table.headerRow, start + index, tracked.added[index]);
+              const start = raw.headers.length;
+              for (let index = 0; index < adopted.added.length; index += 1) {
+                await addSheetColumn(token, spreadsheetId, sheetTitle, table.headerRow, start + index, adopted.added[index]);
               }
-              columnNote = ` Added ${tracked.added.join(" and ")}.`;
+              columnNote = ` Added ${adopted.added.join(" and ")}.`;
+              sheet = { ...adopted.sheet, headers: adopted.preview.headers, rows: adopted.preview.rows };
+              nextMappings = adopted.preview.mappings;
+              baseline = captureBaseline(sheet, nextMappings);
             } catch (error) {
-              columnNote = ` Could not add ${tracked.added.join(" and ")}. ${explainGoogle(error)}`;
+              columnNote = ` Could not add ${adopted.added.join(" and ")}. ${explainGoogle(error)}`;
             }
           }
-          update({ sheet: tracked.sheet, mappings: tracked.mappings, step: "map", campaign: null });
+          update({ sheet, mappings: nextMappings, step: "map", campaign: null, sheetChanges: adopted.changes, sheetBaseline: baseline });
           const cap = table.rows.length >= 1000 ? " Stopped at 1,000 prospects." : "";
           setNotice({
-            tone: columnNote.startsWith(" Could not") ? "warn" : "info",
-            text: `${saved ? `Applied your saved mapping “${saved.name}”.` : `Imported ${table.rows.length} prospects.`}${cap}${columnNote}`,
+            tone: adopted.changes.length || columnNote.startsWith(" Could not") ? "warn" : "info",
+            text: adopted.changes.length
+              ? "The sheet changed. Confirm the mapping before the next send."
+              : `${!sameDoc && saved ? `Applied your saved mapping “${saved.name}”.` : `Imported ${table.rows.length} prospects.`}${cap}${columnNote}`,
           });
         } catch (error) {
           fail(error);
@@ -377,13 +430,36 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
       setMapping(column, field) {
         update({ mappings: assignField(state.mappings, column, field) });
       },
+      acceptSheetMapping() {
+        const current = stateRef.current;
+        if (!current?.sheet) return;
+        const dates = dateGate(current.mappings);
+        if (!dates.ok) {
+          setNotice({ tone: "warn", text: dates.message });
+          return;
+        }
+        if (current.sheet.mode !== "live") {
+          update({ sheetChanges: [] });
+          return;
+        }
+        update({
+          sheetBaseline: captureBaseline(current.sheet, current.mappings),
+          sheetChanges: [],
+        });
+        setNotice({ tone: "info", text: "Mapping confirmed. Sends keep using these columns." });
+      },
       async ensureTrackedColumns() {
         const current = stateRef.current;
         if (!current?.sheet) return;
+        const dates = dateGate(current.mappings);
+        if (!dates.ok) {
+          setNotice({ tone: "warn", text: dates.message });
+          return;
+        }
         const tracked = trackedSheet(current.sheet, current.mappings);
-        if (!tracked.added.length) return;
-        if (current.sheet.mode === "live") {
+        if (tracked.added.length && current.sheet.mode === "live") {
           setBusy("Updating the sheet…");
+          let wrote = true;
           try {
             const token = await getAuthToken(false);
             const start = current.sheet.headers.length;
@@ -391,12 +467,21 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
               await addSheetColumn(token, current.sheet.spreadsheetId, current.sheet.sheetTitle, current.sheet.headerRow ?? 0, start + index, tracked.added[index]);
             }
           } catch (error) {
+            wrote = false;
             setNotice({ tone: "error", text: explainGoogle(error) });
           } finally {
             setBusy("");
           }
+          if (!wrote) return;
         }
-        update({ sheet: tracked.sheet, mappings: tracked.mappings });
+        const sheet = tracked.added.length ? tracked.sheet : current.sheet;
+        const mappings = tracked.added.length ? tracked.mappings : current.mappings;
+        update({
+          sheet,
+          mappings,
+          sheetChanges: [],
+          sheetBaseline: sheet.mode === "live" ? captureBaseline(sheet, mappings) : current.sheetBaseline,
+        });
       },
       saveMappingPreset() {
         if (!state.sheet) return;
@@ -482,7 +567,7 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
         refreshEpoch.current += 1;
         setBusy("Reading the sheet…");
         try {
-          const loaded = await fetchLiveTable(current.sheet, current.mappings);
+          const loaded = await fetchLiveTable(current.sheet, current.mappings, current.sheetBaseline);
           const latest = stateRef.current ?? current;
           let campaign = latest.campaign;
           if (campaign) {
@@ -514,7 +599,8 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
             const prospects = await validateFreshProspects(loaded.sheet, merged, knownIds);
             campaign = { ...campaign, prospects };
           }
-          update({ sheet: loaded.sheet, mappings: loaded.mappings, campaign });
+          update({ sheet: loaded.sheet, mappings: loaded.mappings, campaign, sheetChanges: loaded.changes, sheetBaseline: loaded.baseline });
+          if (loaded.changes.length) setNotice({ tone: "warn", text: "The sheet changed. Confirm the mapping before the next send." });
         } catch (error) {
           fail(error);
         } finally {
@@ -536,10 +622,23 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
         try {
           let sheet = current.sheet;
           let mappings = current.mappings;
+          let baseline = current.sheetBaseline;
           if (sheet.mode === "live") {
-            const loaded = await fetchLiveTable(sheet, mappings);
+            const loaded = await fetchLiveTable(sheet, mappings, current.sheetBaseline);
+            if (loaded.changes.length) {
+              update({ sheet: loaded.sheet, mappings: loaded.mappings, sheetChanges: loaded.changes, sheetBaseline: loaded.baseline, step: "map" });
+              setNotice({ tone: "warn", text: "The sheet changed. Confirm the mapping before preparing emails." });
+              return;
+            }
             sheet = loaded.sheet;
             mappings = loaded.mappings;
+            baseline = loaded.baseline;
+          }
+          const dates = dateGate(mappings);
+          if (!dates.ok) {
+            update({ sheet, mappings, sheetBaseline: baseline, step: "map" });
+            setNotice({ tone: "warn", text: dates.message });
+            return;
           }
           await paint();
           setBusy("Identifying prospect information…");
@@ -562,6 +661,8 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
             ...latest,
             sheet,
             mappings,
+            sheetBaseline: baseline,
+            sheetChanges: [],
             campaign,
             step: "review",
             queue: { ...latest.queue, running: false, paused: false, currentId: "", nextSendAt: 0, log: [] },
@@ -705,6 +806,10 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
       async startQueue() {
         const current = stateRef.current;
         if (!current?.campaign) return;
+        if ((current.sheetChanges ?? []).length && current.sheet?.mode === "live") {
+          setNotice({ tone: "warn", text: "The sheet changed. Confirm the mapping before sending." });
+          return;
+        }
         if (current.campaign.mode === "sample") {
           let snapshot: QueueSnapshot = {
             campaign: current.campaign,
@@ -786,14 +891,15 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
   if (api) refreshRef.current = api.refreshFromSheet;
 
   useEffect(() => {
-    if (!state || state.step !== "review" || state.sheet?.mode !== "live" || state.queue.running) return;
+    if (!state || state.sheet?.mode !== "live" || state.queue.running) return;
     const spreadsheetId = state.sheet.spreadsheetId;
     const sheetTitle = state.sheet.sheetTitle;
     let cancel = false;
     const run = async () => {
       if (cancel || document.visibilityState === "hidden" || pollingRef.current) return;
       const current = stateRef.current;
-      if (!current?.campaign || current.step !== "review" || current.queue.running || current.sheet?.mode !== "live") return;
+      if (!current?.sheet || current.queue.running || current.sheet.mode !== "live") return;
+      if (current.sheet.spreadsheetId !== spreadsheetId || current.sheet.sheetTitle !== sheetTitle) return;
       const epoch = refreshEpoch.current;
       pollingRef.current = true;
       try {
@@ -801,14 +907,40 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
         const grid = await readGrid(token, spreadsheetId, sheetTitle);
         if (cancel || refreshEpoch.current !== epoch) return;
         const table = extractTable(grid);
+        if (!table.headers.length) return;
         setState((latest) => {
-          if (!latest?.campaign || latest.queue.running || latest.step !== "review" || refreshEpoch.current !== epoch) return latest;
-          const prospects = applyLiveStatuses(latest.campaign.prospects, table.headers, table.rows, latest.mappings);
-          if (prospects === latest.campaign.prospects) return latest;
-          return { ...latest, campaign: { ...latest.campaign, prospects } };
+          if (!latest?.sheet || latest.queue.running || latest.sheet.mode !== "live" || refreshEpoch.current !== epoch) return latest;
+          const raw: SheetData = { ...latest.sheet, headers: table.headers, rows: table.rows, headerRow: table.headerRow };
+          const headerDrift = Boolean(latest.sheetBaseline && latest.sheetBaseline.headers.join("\n") !== table.headers.join("\n"));
+          const held = headerDrift ? holdMappedFields(latest.mappings, suggestMappings(table.headers, table.rows)) : latest.mappings;
+          const changes = reviewSheetChanges(latest.sheetBaseline, raw, held);
+          const mappings = headerDrift && !sameMappingChoice(latest.mappings, held) ? held : latest.mappings;
+          const replaceSheet = Boolean(latest.sheetBaseline) && sheetSignature(table.headers, table.rows) !== sheetSignature(latest.sheet.headers, latest.sheet.rows) && (changes.length > 0 || headerDrift);
+          let sheetBaseline = latest.sheetBaseline;
+          if (changes.length === 0) {
+            const nextBaseline = captureBaseline(raw, mappings.filter((item) => table.headers.includes(item.column)));
+            if (baselineSignature(sheetBaseline) !== baselineSignature(nextBaseline)) sheetBaseline = nextBaseline;
+          }
+          const writeSheet = replaceSheet ? raw : latest.sheet;
+          const prospects = latest.campaign
+            ? refreshWriteTargets(applyLiveStatuses(latest.campaign.prospects, table.headers, table.rows, mappings), writeSheet, mappings)
+            : null;
+          const prospectsChanged = Boolean(latest.campaign && prospects && prospects !== latest.campaign.prospects);
+          const changesChanged = !sameChanges(latest.sheetChanges ?? [], changes);
+          const baselineChanged = sheetBaseline !== latest.sheetBaseline;
+          const mappingsChanged = mappings !== latest.mappings;
+          if (!replaceSheet && !prospectsChanged && !changesChanged && !baselineChanged && !mappingsChanged) return latest;
+          return {
+            ...latest,
+            sheet: writeSheet,
+            mappings,
+            sheetChanges: changes,
+            sheetBaseline,
+            campaign: latest.campaign && prospects ? { ...latest.campaign, prospects } : latest.campaign,
+          };
         });
       } catch {
-        // The next pass retries. A status read must not interrupt review.
+        // The next pass retries. A sheet check must not interrupt the current step.
       } finally {
         pollingRef.current = false;
       }
