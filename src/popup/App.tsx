@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { StepId } from "../lib/types.ts";
-import { ConnectScreen, GenerateScreen, ImportScreen, MapScreen, MappingCheck, ResultsScreen, ReviewScreen, SendScreen, SettingsDrawer, STEP_ORDER, TemplateScreen } from "./screens.tsx";
+import { ConnectScreen, FollowScreen, GenerateScreen, ImportScreen, MapScreen, MappingCheck, ResultsScreen, ReviewScreen, SendScreen, SettingsDrawer, STEP_ORDER, TemplateScreen } from "./screens.tsx";
 import { useOutreach } from "./store.tsx";
 import { Gem } from "./ui.tsx";
 
@@ -8,6 +8,7 @@ function available(step: StepId, hasSheet: boolean, hasCampaign: boolean, hasApp
   if (step === "connect" || step === "import") return true;
   if (step === "map" || step === "template" || step === "generate") return hasSheet;
   if (step === "review" || step === "results") return hasCampaign;
+  if (step === "follow") return hasSheet || hasCampaign;
   return hasApproved;
 }
 
@@ -23,6 +24,7 @@ export function App() {
     template: <TemplateScreen />,
     generate: <GenerateScreen />,
     review: <ReviewScreen />,
+    follow: <FollowScreen />,
     send: <SendScreen />,
     results: <ResultsScreen />,
   }[state.step];
