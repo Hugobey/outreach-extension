@@ -1,3 +1,4 @@
+import { claimFirstContacted } from "./mapping.ts";
 import { withoutCompanyTeam, withoutTrackerCopy } from "./personalize.ts";
 import { DEFAULT_SETTINGS, DEFAULT_TEMPLATES, LOCKED_RULES } from "./style.ts";
 import type { PersistedState, QueueMeta, Template } from "./types.ts";
@@ -125,6 +126,7 @@ export async function loadState(): Promise<PersistedState> {
       ...saved,
       settings: { ...DEFAULT_SETTINGS, ...saved.settings },
       queue: { ...emptyQueue(), ...saved.queue },
+      mappings: claimFirstContacted(Array.isArray(saved.mappings) ? saved.mappings : []),
       sheetBaseline: saved.sheetBaseline ?? null,
       sheetChanges: Array.isArray(saved.sheetChanges) ? saved.sheetChanges : [],
       version: 1,

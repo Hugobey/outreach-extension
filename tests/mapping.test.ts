@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyLiveStatuses, fieldsFromRow, matchesReviewQuery, prospectStatusA1, refreshWriteTargets, syncPreparedRows, writeLocalColumn, writeLocalStatus } from "../src/lib/campaign.ts";
-import { appStoreTrackerLink, applySavedMapping, assignField, captureBaseline, dateGate, describeSheetChanges, diffSheet, emailGate, extractTable, findSavedMapping, holdMappedFields, isToContact, keepColumnMappings, normalizeEmail, reviewSheetChanges, suggestMappings, withTrackedColumns } from "../src/lib/mapping.ts";
+import { applyLiveStatuses, fieldsFromRow, matchesReviewQuery, prospectStatusA1, refreshWriteTargets, sheetDateFormula, syncPreparedRows, writeLocalColumn, writeLocalStatus } from "../src/lib/campaign.ts";
+import { appStoreTrackerLink, applySavedMapping, assignField, captureBaseline, claimFirstContacted, dateGate, describeSheetChanges, diffSheet, emailGate, extractTable, findSavedMapping, holdMappedFields, isToContact, keepColumnMappings, normalizeEmail, reviewSheetChanges, suggestMappings, withTrackedColumns } from "../src/lib/mapping.ts";
 import { AWKWARD_SAMPLE, STANDARD_SAMPLE } from "../src/lib/sample.ts";
 import type { PreparedProspect, SavedMapping } from "../src/lib/types.ts";
 
@@ -144,6 +144,8 @@ test("normalizes a display-name email and recognizes to-contact status", () => {
   assert.equal(isToContact("To Contact"), true);
   assert.equal(isToContact("à contacter"), true);
   assert.equal(isToContact("a_contacter"), true);
+  assert.equal(isToContact("To Discuss"), true);
+  assert.equal(isToContact("à discuter"), true);
   assert.equal(isToContact("sent"), false);
   assert.equal(isToContact("Sent"), false);
   assert.equal(isToContact(""), false);
@@ -163,13 +165,13 @@ test("maps a last-contacted date and adds missing tracking columns without overw
     { headers: ["Email"], rows: [["maya@northstar.example"]] },
     suggestMappings(["Email"], [["maya@northstar.example"]]),
   );
-  assert.deepEqual(added.added, ["Status", "Last contacted"]);
+  assert.deepEqual(added.added, ["Status", "First contacted"]);
   assert.equal(added.rows[0]?.at(-2), "");
   const kept = withTrackedColumns(
     { headers: ["Email", "Status"], rows: [["maya@northstar.example", "to contact"]] },
     suggestMappings(["Email", "Status"], [["maya@northstar.example", "to contact"]]),
   );
-  assert.deepEqual(kept.added, ["Last contacted"]);
+  assert.deepEqual(kept.added, ["First contacted"]);
   assert.equal(kept.rows[0]?.[1], "to contact");
 });
 
@@ -290,7 +292,7 @@ test("turns an App Store name and id into an App Store Tracker link", () => {
 
 test("maps First contacted and does not add a second date column", () => {
   const mappings = suggestMappings(["Email", "First contacted"], [["maya@northstar.example", ""]]);
-  assert.equal(mappings.find((item) => item.column === "First contacted")?.field, "last_contacted");
+  assert.equal(mappings.find((item) => item.column === "First contacted")?.field, "first_contacted");
   const tracked = withTrackedColumns({ headers: ["Email", "First contacted"], rows: [["maya@northstar.example", ""]] }, mappings);
   assert.deepEqual(tracked.added, ["Status"]);
 });
@@ -300,20 +302,29 @@ test("an empty Last contacted column does not take the send date from First cont
     ["Email", "First contacted", "Last contacted"],
     [["maya@northstar.example", "2026-04-02", ""]],
   );
-  assert.equal(mappings.find((item) => item.column === "First contacted")?.field, "last_contacted");
-  assert.notEqual(mappings.find((item) => item.column === "Last contacted")?.field, "last_contacted");
+  assert.equal(mappings.find((item) => item.column === "First contacted")?.field, "first_contacted");
+  assert.equal(mappings.find((item) => item.column === "Last contacted")?.field, "last_contacted");
   assert.equal(dateGate(mappings).ok, true);
+  const written = writeLocalColumn(
+    { spreadsheetId: "s", title: "CRM", sheetTitle: "Feuille 1", headers: ["Email", "First contacted", "Last contacted"], rows: [["maya@northstar.example", "", ""]], mode: "live" },
+    mappings,
+    "first_contacted",
+    1,
+    "=DATE(2026,12,9)",
+  );
+  assert.equal(written.rows[0]?.[1], "=DATE(2026,12,9)");
+  assert.equal(written.rows[0]?.[2], "");
 });
 
-test("asks for a choice when two contact-date columns both have dates", () => {
+test("asks for a choice when two First contacted columns both have dates", () => {
   const mappings = suggestMappings(
-    ["Email", "First contacted", "Last contacted"],
+    ["Email", "First contacted", "Premier contact"],
     [["maya@northstar.example", "2026-04-02", "2026-05-01"]],
   );
-  assert.equal(mappings.some((item) => item.field === "last_contacted"), false);
+  assert.equal(mappings.some((item) => item.field === "first_contacted"), false);
   assert.equal(dateGate(mappings).ok, false);
   const tracked = withTrackedColumns(
-    { headers: ["Email", "First contacted", "Last contacted"], rows: [["maya@northstar.example", "2026-04-02", "2026-05-01"]] },
+    { headers: ["Email", "First contacted", "Premier contact"], rows: [["maya@northstar.example", "2026-04-02", "2026-05-01"]] },
     mappings,
   );
   assert.deepEqual(tracked.added, ["Status"]);
@@ -326,8 +337,8 @@ test("keeps the send date on First contacted when Last contacted is inserted", (
   const nextHeaders = ["Email", "Last contacted", "First contacted"];
   const nextRows = [["maya@northstar.example", "", "2026-04-02"]];
   const held = holdMappedFields(existing, suggestMappings(nextHeaders, nextRows));
-  assert.equal(held.find((item) => item.column === "First contacted")?.field, "last_contacted");
-  assert.notEqual(held.find((item) => item.column === "Last contacted")?.field, "last_contacted");
+  assert.equal(held.find((item) => item.column === "First contacted")?.field, "first_contacted");
+  assert.equal(held.find((item) => item.column === "Last contacted")?.field, "last_contacted");
   const sheet = {
     spreadsheetId: "sheet",
     title: "CRM",
@@ -336,9 +347,9 @@ test("keeps the send date on First contacted when Last contacted is inserted", (
     rows: nextRows,
     mode: "live" as const,
   };
-  const written = writeLocalColumn(sheet, held, "last_contacted", 1, "2026-12-09");
+  const written = writeLocalColumn(sheet, held, "first_contacted", 1, "=DATE(2026,12,9)");
   assert.equal(written.rows[0]?.[1], "");
-  assert.equal(written.rows[0]?.[2], "2026-12-09");
+  assert.equal(written.rows[0]?.[2], "=DATE(2026,12,9)");
   const baseline = captureBaseline({ spreadsheetId: "sheet", sheetTitle: "Feuille 1", headers, rows }, existing);
   const changes = diffSheet(baseline, nextHeaders, nextRows);
   assert.equal(changes.some((item) => item.kind === "added" && item.column === "Last contacted"), true);
@@ -357,7 +368,9 @@ test("a data change outside status and the send date asks for a mapping check", 
   assert.equal(emailChanged.some((item) => item.kind === "data" && item.column === "Email"), true);
   assert.deepEqual(diffSheet(baseline, headers, [...rows, ["ada@northstar.example", "to contact", ""]]), []);
   assert.deepEqual(reviewSheetChanges(baseline, { spreadsheetId: "s", sheetTitle: "t", headers, rows }, mappings), []);
-  const fresh = reviewSheetChanges(null, { spreadsheetId: "s", sheetTitle: "t", headers: ["Email", "First contacted", "Last contacted"], rows: [["maya@northstar.example", "2026-04-02", ""]] }, mappings);
+  const separate = reviewSheetChanges(null, { spreadsheetId: "s", sheetTitle: "t", headers: ["Email", "First contacted", "Last contacted"], rows: [["maya@northstar.example", "2026-04-02", ""]] }, mappings);
+  assert.equal(separate.some((item) => item.kind === "conflict"), false);
+  const fresh = reviewSheetChanges(null, { spreadsheetId: "s", sheetTitle: "t", headers: ["Email", "First contacted", "Premier contact"], rows: [["maya@northstar.example", "2026-04-02", "2026-05-01"]] }, mappings);
   assert.equal(fresh.some((item) => item.kind === "conflict"), true);
 });
 
@@ -375,6 +388,14 @@ test("an inserted column moves the send-date cell with its header", () => {
   const prospect = lead({ id: "row-1", to: "maya@northstar.example", rowIndex: 1, statusA1: "'Feuille 1'!A2", lastContactedA1: "'Feuille 1'!B2" });
   const nextSheet = { ...before, headers: ["Email", "Last contacted", "First contacted"] };
   const retargeted = refreshWriteTargets([prospect], nextSheet, holdMappedFields(mappings, suggestMappings(nextSheet.headers, [["maya@northstar.example", "", "2026-04-02"]])));
-  assert.equal(retargeted[0]?.lastContactedA1, "'Feuille 1'!C2");
+  assert.equal(retargeted[0]?.firstContactedA1, "'Feuille 1'!C2");
+  assert.equal(retargeted[0]?.lastContactedA1, undefined);
   assert.equal(retargeted[0]?.statusA1, undefined);
+  const moved = claimFirstContacted([
+    { column: "Last contacted", field: "last_contacted", customKey: "last-contacted", confidence: 1, ambiguous: false, manual: true, reason: "Chosen by you.", samples: [] },
+    { column: "First contacted", field: "custom", customKey: "first-contacted", confidence: 0.3, ambiguous: false, manual: false, reason: "No confident match.", samples: [] },
+  ]);
+  assert.equal(moved.find((item) => item.column === "First contacted")?.field, "first_contacted");
+  assert.equal(moved.find((item) => item.column === "Last contacted")?.field, "last_contacted");
+  assert.equal(sheetDateFormula(new Date(2026, 11, 9)), "=DATE(2026,12,9)");
 });

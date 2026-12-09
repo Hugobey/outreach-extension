@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { clientIdProblem, extensionChrome, getAuthToken, oauthClientId, sendCommand, signOutGoogle } from "../lib/auth.ts";
-import { applyLiveStatuses, buildProspect, refreshWriteTargets, SHEET_STATUS_SENT, sheetDate, syncPreparedRows, writeLocalColumn } from "../lib/campaign.ts";
+import { applyLiveStatuses, buildProspect, refreshWriteTargets, SHEET_STATUS_SENT, sheetDateFormula, syncPreparedRows, writeLocalColumn } from "../lib/campaign.ts";
 import {
   addSheetColumn,
   gmailAddress,
@@ -706,7 +706,7 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
             return "Unverified addresses stay out until you include them in Settings.";
           }
           void allowed;
-          if (!isToContact(prospect.fields.status)) return "Only rows marked to contact can be approved.";
+          if (!isToContact(prospect.fields.status)) return "Only rows marked to contact or to discuss can be approved.";
         }
         update((current) => ({
           ...current,
@@ -831,9 +831,8 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
               snapshot = { ...snapshot, queue: { ...snapshot.queue, nextSendAt: Date.now() + 700 } };
               const sent = snapshot.campaign?.prospects.find((prospect) => prospect.id === sending.id);
               if (sent && sheet) {
-                const date = sheetDate();
                 sheet = writeLocalColumn(sheet, current.mappings, "status", sent.rowIndex, SHEET_STATUS_SENT);
-                sheet = writeLocalColumn(sheet, current.mappings, "last_contacted", sent.rowIndex, date);
+                sheet = writeLocalColumn(sheet, current.mappings, "first_contacted", sent.rowIndex, sheetDateFormula());
               }
             }
             if (!snapshot.campaign) break;

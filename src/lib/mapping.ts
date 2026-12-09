@@ -38,19 +38,8 @@ const SYNONYMS: Record<CanonicalField, string[]> = {
     "est. revenue",
   ],
   status: ["status", "outreach status", "email status", "lead status", "crm status", "statut", "etat"],
-  last_contacted: [
-    "last contacted",
-    "last contact",
-    "last contact date",
-    "first contacted",
-    "first contact",
-    "first contact date",
-    "contacted on",
-    "date contacted",
-    "dernier contact",
-    "date de contact",
-    "premier contact",
-  ],
+  first_contacted: ["first contacted", "first contact", "first contact date", "premier contact"],
+  last_contacted: ["last contacted", "last contact", "last contact date", "dernier contact", "date de contact"],
 };
 
 const INDUSTRY_HINT =
@@ -105,7 +94,7 @@ export function normalizeEmail(value: string): string {
 
 export function isToContact(value: string | undefined): boolean {
   const text = (value ?? "").trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ");
-  return text === "to contact" || text === "a contacter";
+  return text === "to contact" || text === "a contacter" || text === "to discuss" || text === "a discuter";
 }
 
 export function isAppStoreUrl(value: string): boolean {
@@ -187,9 +176,9 @@ function sampleMatches(value: string, field: CanonicalField): boolean {
   if (field === "first_name" || field === "last_name") return isPersonSample(text) && text.split(/\s+/).length === 1;
   if (field === "status") {
     const plain = text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ");
-    return /^(to contact|a contacter|pending|sent|approved|skipped|invalid|failed|draft|new|contacted|replied|bounced|queued|opened)$/.test(plain);
+    return /^(to contact|a contacter|to discuss|a discuter|pending|sent|approved|skipped|invalid|failed|draft|new|contacted|replied|bounced|queued|opened)$/.test(plain);
   }
-  if (field === "last_contacted") return /^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$/.test(text) || /^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$/.test(text);
+  if (field === "first_contacted" || field === "last_contacted") return /^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$/.test(text) || /^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$/.test(text);
   if (field === "estimated_mrr") return looksLikeMrr(text);
   if (field === "full_name") return isPersonSample(text);
   if (field === "company_name") return looksLikeOrg(text);
@@ -283,7 +272,7 @@ function bareHeader(column: string): string {
 }
 
 function contactDateHeader(column: string): boolean {
-  return headerScore(bareHeader(column), "last_contacted") >= 0.84;
+  return headerScore(bareHeader(column), "first_contacted") >= 0.84;
 }
 
 export function contactDateColumns(columns: string[]): string[] {
@@ -293,7 +282,7 @@ export function contactDateColumns(columns: string[]): string[] {
 function dateRivals(scored: { column: string; ranked: Scored[] }[], column: string): Scored[] {
   return scored
     .filter((item) => item.column !== column)
-    .map((item) => item.ranked.find((ranked) => ranked.field === "last_contacted" && ranked.header >= 0.84))
+    .map((item) => item.ranked.find((ranked) => ranked.field === "first_contacted" && ranked.header >= 0.84))
     .filter((item): item is Scored => Boolean(item));
 }
 
@@ -325,11 +314,10 @@ export function suggestMappings(headers: string[], rows: string[][]): Mapping[] 
 
   for (const pair of pairs) {
     if (assigned.has(pair.column) || used.has(pair.field) || pair.score < 0.5) continue;
-    if (pair.field === "last_contacted") {
+    if (pair.field === "first_contacted") {
       const rivals = dateRivals(scored, pair.column);
       const rivalHasDates = rivals.some((item) => item.sample >= 0.6);
-      // An empty new "Last contacted" header must not take the date away from the column that already holds dates.
-      // Two filled date columns, or two empty ones, wait for a choice.
+      // Two First contacted headers wait for a choice unless only one of them already holds dates.
       if (rivals.length && !(pair.sample >= 0.6 && !rivalHasDates)) continue;
     }
     const header = normalizeHeader(pair.column.replace(/ \(\d+\)$/, ""));
@@ -363,8 +351,8 @@ export function suggestMappings(headers: string[], rows: string[][]): Mapping[] 
   }
 
   const dateColumns = columns.filter((column) => contactDateHeader(column));
-  const chosenDate = dateColumns.find((column) => assigned.get(column)?.field === "last_contacted");
-  return columns.map((column) => {
+  const chosenDate = dateColumns.find((column) => assigned.get(column)?.field === "first_contacted");
+  return claimFirstContacted(columns.map((column) => {
     const existing = assigned.get(column);
     const samples = existing?.samples ?? scored.find((item) => item.column === column)?.samples ?? [];
     let mapping: Mapping = existing ?? {
@@ -382,15 +370,15 @@ export function suggestMappings(headers: string[], rows: string[][]): Mapping[] 
         ...mapping,
         ambiguous: true,
         reason:
-          mapping.field === "last_contacted"
-            ? "Another column also looks like a contact date. Confirm this is the one that receives the send date."
+          mapping.field === "first_contacted"
+            ? "Another column also looks like First contacted. Confirm this is the one that receives the date."
             : chosenDate
-              ? `This also looks like a contact date. Send dates stay on “${chosenDate}” until you choose this column.`
-              : "This sheet has more than one contact-date column. Choose which one receives the send date.",
+              ? `This also looks like First contacted. The date stays on “${chosenDate}” until you choose this column.`
+              : "This sheet has more than one First contacted column. Choose which one receives the date.",
       };
     }
     return mapping;
-  });
+  }));
 }
 
 function uniqueCustomKey(base: string, assigned: Map<string, Mapping>): string {
@@ -431,11 +419,41 @@ export function assignField(mappings: Mapping[], column: string, field: MappingF
   });
 }
 
+const OTHER_FIELD = new Set<MappingField>(FIELD_IDS.filter((field) => field !== "first_contacted" && field !== "last_contacted"));
+
+/** Point a First contacted header at that field. Last contacted is a different column and is not written on send. */
+export function claimFirstContacted(mappings: Mapping[]): Mapping[] {
+  const dates = contactDateColumns(mappings.map((mapping) => mapping.column));
+  const already = mappings.find((mapping) => mapping.field === "first_contacted");
+  if (dates.length >= 2 && !already) return mappings;
+  const target = already ?? dates.map((column) => mappings.find((mapping) => mapping.column === column)).find((mapping) => mapping && !(mapping.manual && OTHER_FIELD.has(mapping.field as CanonicalField)));
+  if (!target) return mappings;
+  return mappings.map((mapping) => {
+    if (mapping.column === target.column) {
+      if (mapping.field === "first_contacted") return mapping;
+      return {
+        ...mapping,
+        field: "first_contacted",
+        ambiguous: false,
+        reason: "First contacted receives the date when status becomes Sent. The sheet formats that date.",
+      };
+    }
+    if (mapping.field !== "first_contacted") return mapping;
+    return {
+      ...mapping,
+      field: "custom",
+      customKey: slugify(mapping.column),
+      ambiguous: true,
+      reason: `First contacted is already mapped to “${target.column}”.`,
+    };
+  });
+}
+
 export function dateGate(mappings: Mapping[]): { ok: boolean; message: string } {
   const dates = contactDateColumns(mappings.map((mapping) => mapping.column));
   if (dates.length < 2) return { ok: true, message: "" };
-  if (mappings.some((mapping) => mapping.field === "last_contacted")) return { ok: true, message: "" };
-  return { ok: false, message: "Choose which column receives the send date. This sheet has more than one." };
+  if (mappings.some((mapping) => mapping.field === "first_contacted")) return { ok: true, message: "" };
+  return { ok: false, message: "Choose which First contacted column receives the date. This sheet has more than one." };
 }
 
 export function emailGate(mappings: Mapping[]): { ok: boolean; message: string } {
@@ -477,7 +495,7 @@ export function holdMappedFields(existing: Mapping[], suggested: Mapping[]): Map
       })
       .map((item) => item.field),
   );
-  return kept.map((item) => {
+  return claimFirstContacted(kept.map((item) => {
     const prior = existing.find((mapping) => mapping.column === item.column);
     if (prior || item.field === "custom" || item.field === "ignore" || !heldFields.has(item.field)) return item;
     const owner = kept.find((mapping) => mapping.field === item.field && existing.some((prev) => prev.column === mapping.column));
@@ -490,7 +508,7 @@ export function holdMappedFields(existing: Mapping[], suggested: Mapping[]): Map
       manual: false,
       reason: `${label} is already mapped to “${owner?.column ?? "another column"}”.`,
     };
-  });
+  }));
 }
 
 export function applySavedMapping(mappings: Mapping[], saved: SavedMapping): Mapping[] {
@@ -501,7 +519,7 @@ export function applySavedMapping(mappings: Mapping[], saved: SavedMapping): Map
       mapping.column === assignment.column ? { ...mapping, customKey: assignment.customKey || mapping.customKey } : mapping,
     );
   }
-  return next;
+  return claimFirstContacted(next);
 }
 
 export function withTrackedColumns(sheet: { headers: string[]; rows: string[][] }, mappings: Mapping[]): { headers: string[]; rows: string[][]; mappings: Mapping[]; added: string[] } {
@@ -510,12 +528,12 @@ export function withTrackedColumns(sheet: { headers: string[]; rows: string[][] 
   const next = mappings.slice();
   const added: string[] = [];
   const specs = [
-    { field: "status" as const, header: "Status", reason: "Status is read from the sheet. Only “to contact” can be sent." },
-    { field: "last_contacted" as const, header: "Last contacted", reason: "The date is written when an email is sent." },
+    { field: "status" as const, header: "Status", reason: "Status is read from the sheet. Only “to contact” or “to discuss” can be sent." },
+    { field: "first_contacted" as const, header: "First contacted", reason: "The date is stored here when status becomes Sent. The sheet formats it." },
   ];
   for (const spec of specs) {
     if (next.some((mapping) => mapping.field === spec.field)) continue;
-    if (spec.field === "last_contacted" && contactDateColumns(headers).length >= 2) continue;
+    if (spec.field === "first_contacted" && contactDateColumns(headers).length >= 1) continue;
     let name = spec.header;
     let count = 2;
     while (headers.includes(name)) {
@@ -550,7 +568,7 @@ export function columnDigest(values: string[]): string {
   return values.map((value) => cellHash(value)).join("");
 }
 
-const QUIET_FIELDS = new Set<MappingField>(["status", "last_contacted"]);
+const QUIET_FIELDS = new Set<MappingField>(["status", "first_contacted", "last_contacted"]);
 
 export function captureBaseline(
   sheet: { spreadsheetId: string; sheetTitle: string; headers: string[]; rows: string[][] },
@@ -609,7 +627,7 @@ export function diffSheet(baseline: SheetBaseline, headers: string[], rows: stri
 export function unconfirmedDateColumns(headers: string[], mappings: Mapping[]): SheetChange[] {
   const dates = contactDateColumns(headers);
   if (dates.length < 2) return [];
-  const chosen = mappings.find((mapping) => mapping.field === "last_contacted");
+  const chosen = mappings.find((mapping) => mapping.field === "first_contacted");
   if (chosen?.manual) return [];
   if (chosen) {
     return dates

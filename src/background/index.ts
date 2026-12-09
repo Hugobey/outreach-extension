@@ -1,5 +1,5 @@
 import { extensionChrome, getAuthToken, removeCachedToken, type QueueCommand } from "../lib/auth.ts";
-import { SHEET_STATUS_SENT, sheetDate } from "../lib/campaign.ts";
+import { prospectCellA1, SHEET_STATUS_SENT, sheetDateFormula } from "../lib/campaign.ts";
 import { buildRawMessage, messageHeaderId } from "../lib/mime.ts";
 import { classifyGmailFailure, findSentMessage, GoogleApiError, sendRaw, writeSheetCells } from "../lib/google.ts";
 import { reduceQueue, summarize, type QueueEvent } from "../lib/queue.ts";
@@ -55,10 +55,21 @@ async function mirrorStatus(state: PersistedState, id: string): Promise<void> {
   if (!campaign || campaign.mode !== "live" || !campaign.spreadsheetId) return;
   const prospect = campaign.prospects.find((item) => item.id === id);
   if (!prospect || prospect.send !== "sent") return;
+  const sheet = state.sheet;
+  const dateRange = prospect.firstContactedA1 ?? (sheet
+    ? prospectCellA1({
+        field: "first_contacted",
+        headers: sheet.headers,
+        mappings: state.mappings,
+        sheetTitle: sheet.sheetTitle,
+        headerRow: sheet.headerRow ?? 0,
+        rowIndex: prospect.rowIndex,
+      })
+    : undefined);
   const cells = [
-    prospect.statusA1 ? { range: prospect.statusA1, value: SHEET_STATUS_SENT } : null,
-    prospect.lastContactedA1 ? { range: prospect.lastContactedA1, value: sheetDate() } : null,
-  ].filter((cell): cell is { range: string; value: string } => Boolean(cell));
+    prospect.statusA1 ? { range: prospect.statusA1, value: SHEET_STATUS_SENT, input: "RAW" as const } : null,
+    dateRange ? { range: dateRange, value: sheetDateFormula(), input: "USER_ENTERED" as const } : null,
+  ].filter((cell): cell is { range: string; value: string; input: "RAW" | "USER_ENTERED" } => Boolean(cell));
   if (!cells.length) return;
   try {
     const token = await getAuthToken(false);

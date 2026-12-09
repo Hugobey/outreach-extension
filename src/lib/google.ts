@@ -153,16 +153,25 @@ export async function writeSheetCell(token: string, spreadsheetId: string, range
 export async function writeSheetCells(
   token: string,
   spreadsheetId: string,
-  updates: { range: string; value: string }[],
+  updates: { range: string; value: string; input?: "RAW" | "USER_ENTERED" }[],
 ): Promise<void> {
   if (!updates.length) return;
-  await googleJson(token, `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchUpdate`, {
-    method: "POST",
-    body: JSON.stringify({
-      valueInputOption: "RAW",
-      data: updates.map((item) => ({ range: item.range, values: [[item.value]] })),
-    }),
-  });
+  const groups = new Map<"RAW" | "USER_ENTERED", { range: string; value: string }[]>();
+  for (const item of updates) {
+    const input = item.input ?? "RAW";
+    const list = groups.get(input) ?? [];
+    list.push({ range: item.range, value: item.value });
+    groups.set(input, list);
+  }
+  for (const [valueInputOption, data] of groups) {
+    await googleJson(token, `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchUpdate`, {
+      method: "POST",
+      body: JSON.stringify({
+        valueInputOption,
+        data: data.map((item) => ({ range: item.range, values: [[item.value]] })),
+      }),
+    });
+  }
 }
 
 type GmailHeader = { name?: string; value?: string };

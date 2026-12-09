@@ -175,17 +175,17 @@ export function refreshWriteTargets(prospects: PreparedProspect[], sheet: SheetD
       headerRow,
       rowIndex: prospect.rowIndex,
     });
-    const lastContactedA1 = prospectCellA1({
-      field: "last_contacted",
+    const firstContactedA1 = prospectCellA1({
+      field: "first_contacted",
       headers: sheet.headers,
       mappings,
       sheetTitle: sheet.sheetTitle,
       headerRow,
       rowIndex: prospect.rowIndex,
     });
-    if (statusA1 === prospect.statusA1 && lastContactedA1 === prospect.lastContactedA1) return prospect;
+    if (statusA1 === prospect.statusA1 && firstContactedA1 === prospect.firstContactedA1 && !prospect.lastContactedA1) return prospect;
     changed = true;
-    return { ...prospect, statusA1, lastContactedA1 };
+    return { ...prospect, statusA1, firstContactedA1, lastContactedA1: undefined };
   });
   return changed ? next : prospects;
 }
@@ -193,10 +193,9 @@ export function refreshWriteTargets(prospects: PreparedProspect[], sheet: SheetD
 /** Status cell written after Gmail accepts a send. Matches the CRM dropdown. */
 export const SHEET_STATUS_SENT = "Sent";
 
-export function sheetDate(now = new Date()): string {
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${now.getFullYear()}-${month}-${day}`;
+/** Locale-independent date. Sheets evaluates it and applies the column’s date format. */
+export function sheetDateFormula(now = new Date()): string {
+  return `=DATE(${now.getFullYear()},${now.getMonth() + 1},${now.getDate()})`;
 }
 
 export function outreachLabel(prospect: { send: SendStatus; review: ReviewStatus }): string {
@@ -278,8 +277,8 @@ export function buildProspect(input: {
       headerRow: input.headerRow,
       rowIndex: input.rowIndex,
     }),
-    lastContactedA1: prospectCellA1({
-      field: "last_contacted",
+    firstContactedA1: prospectCellA1({
+      field: "first_contacted",
       headers: input.headers,
       mappings: input.mappings,
       sheetTitle: input.sheetTitle,

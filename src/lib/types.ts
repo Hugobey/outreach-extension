@@ -12,6 +12,7 @@ export const FIELD_IDS = [
   "country",
   "estimated_mrr",
   "status",
+  "first_contacted",
   "last_contacted",
 ] as const;
 
@@ -76,6 +77,9 @@ export type PreparedProspect = {
   errorClass: ErrorClass;
   warnings: string[];
   statusA1?: string;
+  /** Date cell. The sheet’s number format displays it. */
+  firstContactedA1?: string;
+  /** Older campaigns stored the date cell here. New sends do not write it. */
   lastContactedA1?: string;
 };
 
@@ -255,6 +259,7 @@ export const FIELD_LABELS: Record<MappingField, string> = {
   country: "Country",
   estimated_mrr: "Estimated MRR",
   status: "Outreach status",
+  first_contacted: "First contacted",
   last_contacted: "Last contacted",
   custom: "Custom field",
   ignore: "Don't import",

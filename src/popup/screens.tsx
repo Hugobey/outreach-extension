@@ -48,7 +48,7 @@ export function ConnectScreen() {
       <div className="card stack">
         <p className="label">Permissions</p>
         <ul className="perms">
-          <li>Read the spreadsheet you pick, and write Status and Last contacted when an email is sent.</li>
+          <li>Read the spreadsheet you pick. A sent email sets Status to Sent. First contacted stores the date, and the sheet keeps its date format.</li>
           <li>See spreadsheet names so you can choose one.</li>
           <li>Send mail as the connected Google account, and check Sent for message ids.</li>
           <li>Read that account’s Gmail signature so fonts and pictures can be copied onto the message. The inbox is not read.</li>
@@ -141,7 +141,7 @@ export function MapScreen() {
   const gate = emailGate(state.mappings);
   const dates = dateGate(state.mappings);
   const status = state.mappings.find((mapping) => mapping.field === "status");
-  const contacted = state.mappings.find((mapping) => mapping.field === "last_contacted");
+  const contacted = state.mappings.find((mapping) => mapping.field === "first_contacted");
   const continueNext = async () => {
     await ensureTrackedColumns();
     go("template");
@@ -151,9 +151,9 @@ export function MapScreen() {
       <h1>Map the columns</h1>
       <p className="lede">{state.sheet?.title} · {state.sheet?.sheetTitle} · {state.sheet?.rows.length ?? 0} leads</p>
       {state.sheet?.mode === "live" && <Quiet data-action="refresh-sheet" disabled={Boolean(busy)} onClick={() => void refreshFromSheet()}>{busy || "Update from sheet"}</Quiet>}
-      <p className="lede">Only a status of “to contact” can be sent. After a send, that cell becomes “Sent” and the contact-date column gets the date.</p>
+      <p className="lede">Only a status of “to contact” or “to discuss” can be sent. After a send, that status becomes “Sent”, which is what puts the date in First contacted. The sheet keeps that column’s date format.</p>
       {status ? <p className="lede">Status column: {status.column}.</p> : <p className="lede">Status is not mapped yet. Continue adds it.</p>}
-      {contacted ? <p className="lede">Last contacted column: {contacted.column}.</p> : <p className="lede">Last contacted is not mapped yet. Continue adds it.</p>}
+      {contacted ? <p className="lede">First contacted column: {contacted.column}.</p> : <p className="lede">First contacted is not mapped yet. Continue adds it.</p>}
       {state.mappings.map((mapping) => (
         <article key={mapping.column} className="row-card stack">
           <div className="review-head">
