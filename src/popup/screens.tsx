@@ -447,18 +447,17 @@ export function ReviewScreen() {
               onClick={() => showLead(item.id)}
             >
               <div className="review-main">
-                {sendable ? (
-                  <input
-                    className="send-check"
-                    type="checkbox"
-                    checked={willSend}
-                    aria-label={`Include ${title} in the send`}
-                    onClick={(event) => event.stopPropagation()}
-                    onChange={(event) => toggleSend(item, event.target.checked)}
-                  />
-                ) : (
-                  <span className="send-check spacer" aria-hidden="true" />
-                )}
+                <input
+                  className="send-check"
+                  type="checkbox"
+                  checked={willSend}
+                  disabled={!sendable}
+                  aria-label={sendable ? `Include ${title} in the send` : `${title} cannot be selected`}
+                  onClick={(event) => event.stopPropagation()}
+                  onChange={(event) => {
+                    if (sendable) toggleSend(item, event.target.checked);
+                  }}
+                />
                 <div className="review-copy">
                   <div className="review-title">
                     <span className="who-name" title={title}>{title}</span>
@@ -491,6 +490,17 @@ export function ReviewScreen() {
       {openRow && (
         <aside className="detail-sheet" aria-label="Email details">
           <div className="review-head">
+            <input
+              className="send-check"
+              type="checkbox"
+              checked={Boolean(openRow && isToContact(openRow.fields.status) && openRow.review === "approved" && openRow.send !== "sent")}
+              disabled={!openRow || !isToContact(openRow.fields.status) || openRow.send === "sent"}
+              aria-label={`Include ${openTitle} in the send`}
+              onChange={(event) => {
+                if (!openRow || !isToContact(openRow.fields.status) || openRow.send === "sent") return;
+                setMessage(setReview(openRow.id, event.target.checked ? "approved" : "pending", { subject, body }));
+              }}
+            />
             <div className="detail-title">
               <strong title={openTitle}>{openTitle}</strong>
               <span className="sheet-line" title="Line on the Google Sheet">Row {openLine}</span>

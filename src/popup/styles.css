@@ -297,9 +297,14 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 
 .review-screen.open-detail > .review-search,
 .review-screen.open-detail > .actions,
-.review-screen.open-detail > .review-list,
 .review-screen.open-detail > .dock .dock-filters {
   display: none;
+}
+
+.review-screen.open-detail > .review-list {
+  flex: 0 1 36%;
+  min-height: 120px;
+  max-height: 42%;
 }
 
 .review-search input {
@@ -496,14 +501,21 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 }
 
 .send-check {
-  width: 16px;
-  height: 16px;
-  margin: 3px 0 0;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  padding: 0;
   flex: none;
   accent-color: var(--accent);
+  border: 1.5px solid rgba(243, 240, 232, 0.72);
+  border-radius: 4px;
+  background: var(--sunken);
 }
 
-.send-check.spacer { display: inline-block; }
+.send-check:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 
 .review-row {
   display: grid;
