@@ -12,7 +12,6 @@ export const FIELD_IDS = [
   "country",
   "estimated_mrr",
   "status",
-  "created",
   "first_contacted",
   "last_contacted",
 ] as const;
@@ -217,7 +216,6 @@ export type StepId =
   | "template"
   | "generate"
   | "review"
-  | "follow"
   | "send"
   | "results";
 
@@ -261,7 +259,6 @@ export const FIELD_LABELS: Record<MappingField, string> = {
   country: "Country",
   estimated_mrr: "Estimated MRR",
   status: "Outreach status",
-  created: "Created date",
   first_contacted: "First contacted",
   last_contacted: "Last contacted",
   custom: "Custom field",

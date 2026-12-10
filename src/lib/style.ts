@@ -196,7 +196,6 @@ export const STEPS = [
   { id: "template", label: "Template" },
   { id: "generate", label: "Prepare" },
   { id: "review", label: "Review" },
-  { id: "follow", label: "Follow up" },
   { id: "send", label: "Send" },
   { id: "results", label: "Results" },
 ] as const;

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { clientIdProblem, extensionChrome, oauthClientId } from "../lib/auth.ts";
 import { matchesReviewQuery, withLink } from "../lib/campaign.ts";
-import { groupHotLeads } from "../lib/follow.ts";
 import { htmlToText, parseSheetUrl, sheetLine } from "../lib/google.ts";
 import { appStoreTrackerLink, dateGate, describeSheetChanges, emailGate, isToContact } from "../lib/mapping.ts";
 import { shortAppTitle } from "../lib/names.ts";
@@ -786,55 +785,6 @@ export function ResultsScreen() {
           {armed ? "Confirm clear" : "Clear campaign"}
         </button>
       </div>
-    </section>
-  );
-}
-
-export function FollowScreen() {
-  const { state, refreshFromSheet, busy } = useOutreach();
-  const sheet = state.sheet;
-  const headerRow = sheet?.headerRow ?? 0;
-  const grouped = useMemo(
-    () => groupHotLeads({
-      headers: sheet?.headers ?? [],
-      rows: sheet?.rows ?? [],
-      mappings: state.mappings,
-      prospects: state.campaign?.prospects,
-    }),
-    [sheet, state.mappings, state.campaign],
-  );
-  const total = grouped.groups.reduce((count, group) => count + group.leads.length, 0);
-  return (
-    <section className="stack follow-screen">
-      <h1>Follow up</h1>
-      <p className="lede">
-        {total === 0 ? "No leads need a follow-up." : `${total} ${total === 1 ? "lead needs" : "leads need"} a follow-up.`}
-        {" "}Grouped by status. Oldest created date first.
-      </p>
-      {!grouped.usesCreatedDate && sheet && (
-        <p className="lede">Map a Created date column to rank by that date. Until then, these stay in sheet order.</p>
-      )}
-      {sheet?.mode === "live" && (
-        <Quiet data-action="refresh-sheet" disabled={Boolean(busy)} onClick={() => void refreshFromSheet()}>{busy || "Update from sheet"}</Quiet>
-      )}
-      {grouped.groups.map((group) => (
-        <section key={group.key} className="follow-group">
-          <h2>{group.label} <span className="pill">{group.leads.length}</span></h2>
-          {group.leads.map((lead) => (
-            <article key={lead.rowIndex} className="review-row" data-lead={lead.rowIndex} data-status={lead.statusKey}>
-              <div className="review-title">
-                <span className="who-name" title={lead.title}>{lead.title}</span>
-                <span className="sheet-line" title="Line on the Google Sheet">Row {sheetLine(headerRow, lead.rowIndex)}</span>
-                <span className="pill">{group.label}</span>
-              </div>
-              {lead.person && <p className="who-person" title={lead.person}>{lead.person}</p>}
-              {lead.email && <p className="who-email" title={lead.email}>{lead.email}</p>}
-              <p className="who-status">{lead.created ? `Created ${lead.created}` : "No created date"}</p>
-              {lead.mrr && <p className="who-mrr">{lead.mrr}</p>}
-            </article>
-          ))}
-        </section>
-      ))}
     </section>
   );
 }

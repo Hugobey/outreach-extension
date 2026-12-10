@@ -38,7 +38,6 @@ const SYNONYMS: Record<CanonicalField, string[]> = {
     "est. revenue",
   ],
   status: ["status", "outreach status", "email status", "lead status", "crm status", "statut", "etat"],
-  created: ["created", "created date", "created at", "created on", "date created", "creation date", "date added", "added on", "lead created"],
   first_contacted: ["first contacted", "first contact", "first contact date", "premier contact"],
   last_contacted: ["last contacted", "last contact", "last contact date", "dernier contact", "date de contact"],
 };
@@ -179,7 +178,7 @@ function sampleMatches(value: string, field: CanonicalField): boolean {
     const plain = text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ");
     return /^(to contact|a contacter|to discuss|a discuter|pending|sent|approved|skipped|invalid|failed|draft|new|contacted|replied|bounced|queued|opened)$/.test(plain);
   }
-  if (field === "created" || field === "first_contacted" || field === "last_contacted") {
+  if (field === "first_contacted" || field === "last_contacted") {
     return /^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$/.test(text) || /^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$/.test(text);
   }
   if (field === "estimated_mrr") return looksLikeMrr(text);
@@ -280,16 +279,6 @@ function contactDateHeader(column: string): boolean {
 
 export function contactDateColumns(columns: string[]): string[] {
   return columns.filter((column) => contactDateHeader(column));
-}
-
-/** Column that holds the lead’s created date. A matching header is used even before it is mapped. */
-export function createdColumnIndex(headers: string[], mappings: Mapping[]): number {
-  const mapped = mappings.find((mapping) => mapping.field === "created");
-  if (mapped) {
-    const index = headers.indexOf(mapped.column);
-    if (index >= 0) return index;
-  }
-  return headers.findIndex((header) => headerScore(bareHeader(header), "created") >= 0.84);
 }
 
 function dateRivals(scored: { column: string; ranked: Scored[] }[], column: string): Scored[] {
