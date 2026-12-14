@@ -6,7 +6,8 @@ import { appStoreTrackerLink, dateGate, describeSheetChanges, emailGate, isToCon
 import { shortAppTitle } from "../lib/names.ts";
 import { batchProgress, hasOptOut, planSend, remainingRunMs, summarize } from "../lib/queue.ts";
 import { sanitizeMailHtml } from "../lib/signature.ts";
-import { STEPS } from "../lib/style.ts";
+import { STEPS, templateLabel } from "../lib/style.ts";
+import { templateRate, templateReport } from "../lib/template-stats.ts";
 import { FIELD_LABELS, type Mapping, type MappingField, type PreparedProspect } from "../lib/types.ts";
 import { MailEditor, type MailEditorHandle } from "./mail-editor.tsx";
 import { useOutreach } from "./store.tsx";
@@ -48,7 +49,7 @@ export function ConnectScreen() {
       <div className="card stack">
         <p className="label">Permissions</p>
         <ul className="perms">
-          <li>Read the spreadsheet you pick. A sent email sets Status to Sent. First contacted stores the date, and the sheet keeps its date format.</li>
+          <li>Read the spreadsheet you pick. A sent email sets Status to Sent, stores the date in First contacted, and writes the template name in Template.</li>
           <li>See spreadsheet names so you can choose one.</li>
           <li>Send mail as the connected Google account, and check Sent for message ids.</li>
           <li>Read that account’s Gmail signature so fonts and pictures can be copied onto the message. The inbox is not read.</li>
@@ -142,6 +143,7 @@ export function MapScreen() {
   const dates = dateGate(state.mappings);
   const status = state.mappings.find((mapping) => mapping.field === "status");
   const contacted = state.mappings.find((mapping) => mapping.field === "first_contacted");
+  const templateColumn = state.mappings.find((mapping) => mapping.field === "template");
   const continueNext = async () => {
     await ensureTrackedColumns();
     go("template");
@@ -154,6 +156,7 @@ export function MapScreen() {
       <p className="lede">Only a status of “to contact” or “to discuss” can be sent. After a send, that status becomes “Sent”, which is what puts the date in First contacted. The sheet keeps that column’s date format.</p>
       {status ? <p className="lede">Status column: {status.column}.</p> : <p className="lede">Status is not mapped yet. Continue adds it.</p>}
       {contacted ? <p className="lede">First contacted column: {contacted.column}.</p> : <p className="lede">First contacted is not mapped yet. Continue adds it.</p>}
+      {templateColumn ? <p className="lede">Template column: {templateColumn.column}. A send writes the template name there.</p> : <p className="lede">Template is not mapped yet. Continue adds it at the end of the sheet.</p>}
       {state.mappings.map((mapping) => (
         <article key={mapping.column} className="row-card stack">
           <div className="review-head">
@@ -181,7 +184,7 @@ export function MapScreen() {
 }
 
 export function TemplateScreen() {
-  const { state, updateTemplate, updateSettings, prepare, busy, installed, importGmailSignature } = useOutreach();
+  const { state, chooseTemplate, updateTemplate, addTemplate, removeTemplate, updateSettings, prepare, busy, installed, importGmailSignature } = useOutreach();
   const template = state.templates.find((item) => item.id === state.templateId) ?? state.templates[0];
   const [draft, setDraft] = useState(template);
   const subjectRef = useRef<HTMLInputElement>(null);
@@ -198,9 +201,11 @@ export function TemplateScreen() {
 
   const save = (patch: Partial<typeof draft>) => {
     const next = { ...draft, ...patch, variants: undefined };
+    if (typeof next.name === "string") next.name = next.name.replace(/\s+/g, " ").slice(0, 80);
     setDraft(next);
     updateTemplate(next);
   };
+  const duplicateName = state.templates.some((item) => item.id !== draft.id && item.name.trim().toLowerCase() === draft.name.trim().toLowerCase());
 
   const insertToken = (token: string) => {
     const snippet = `{{${token}}}`;
@@ -223,7 +228,30 @@ export function TemplateScreen() {
   return (
     <section className="stack">
       <h1>Template</h1>
-      <p className="lede">One subject and one message. Point in the subject or the message, then insert a variable at the cursor. Style the message the same way you would in Gmail. The Contact column is either a person or a company. A person fills {"{{first_name}}"} and the note starts “Hi Maya,”. A company fills {"{{company_name}}"} and the note starts “Hi Northstar Lab,”.</p>
+      <p className="lede">Choose the message for this campaign. Point in the subject or the message, then insert a variable at the cursor. Style the message the same way you would in Gmail. The Contact column is either a person or a company. A person fills {"{{first_name}}"} and the note starts “Hi Maya,”. A company fills {"{{company_name}}"} and the note starts “Hi Northstar Lab,”.</p>
+      <div className="chips" role="listbox" aria-label="Templates">
+        {state.templates.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="option"
+            aria-selected={item.id === template.id}
+            className={item.id === template.id ? "chip on" : "chip"}
+            onClick={() => {
+              chooseTemplate(item.id);
+              setDraft(item);
+            }}
+          >{item.name.trim() || "Untitled"}</button>
+        ))}
+      </div>
+      <div className="actions">
+        <Quiet data-action="add-template" onClick={addTemplate}>New template</Quiet>
+        <Quiet data-action="delete-template" disabled={state.templates.length < 2} onClick={() => removeTemplate(template.id)}>Delete</Quiet>
+      </div>
+      <Field label="Template name">
+        <input aria-label="Template name" value={draft.name} onChange={(event) => save({ name: event.target.value })} />
+      </Field>
+      {duplicateName && <p className="notice warn" role="status">Another template has this name. Results will count them together.</p>}
       <Field label="Sender name">
         <input value={state.settings.senderName} onChange={(event) => updateSettings({ senderName: event.target.value })} placeholder="Name recipients see" />
       </Field>
@@ -231,7 +259,7 @@ export function TemplateScreen() {
       <Field label="Subject"><input ref={subjectRef} value={draft.subject} onChange={(event) => save({ subject: event.target.value })} /></Field>
       <div className="stack">
         <p className="label">Message</p>
-        <MailEditor ref={bodyRef} label="Message" value={draft.body} onInput={(body) => save({ body })} onCommit={(body) => save({ body })} />
+        <MailEditor key={template.id} ref={bodyRef} label="Message" value={draft.body} onInput={(body) => save({ body })} onCommit={(body) => save({ body })} />
       </div>
       <div className="chips">
         {variables.map((token) => (
@@ -753,11 +781,20 @@ export function SendScreen() {
   );
 }
 
+function templateLine(stat: { contacted: number; replied: number; booked: number; declined: number }): string {
+  return `${stat.contacted} contacted · ${stat.replied} replied (${templateRate(stat.replied, stat.contacted)}), ${stat.booked} of them booked · ${stat.declined} not interested`;
+}
+
 export function ResultsScreen() {
   const { state, clearCampaign, go } = useOutreach();
   const counts = summarize(state.campaign);
   const sample = state.campaign?.mode === "sample";
   const [armed, setArmed] = useState(false);
+  const report = useMemo(
+    () => templateReport(state.sheet?.headers ?? [], state.sheet?.rows ?? [], state.mappings),
+    [state.sheet, state.mappings],
+  );
+  const campaignTemplate = templateLabel(state.campaign?.templateName || state.templates.find((item) => item.id === state.campaign?.templateId)?.name || "");
   return (
     <section className="stack">
       <h1>{sample ? "Preview results" : "Campaign results"}</h1>
@@ -771,11 +808,23 @@ export function ResultsScreen() {
       {(counts.invalid > 0 || counts.unverified > 0 || counts.skipped > 0) && (
         <p className="lede">{counts.invalid} invalid, {counts.unverified} unverified, {counts.skipped} skipped.</p>
       )}
+      <div className="card stack">
+        <p className="label">Templates</p>
+        {state.campaign && <p className="lede">This campaign uses {campaignTemplate}.</p>}
+        {report.templates.map((item) => (
+          <div key={item.name} className="template-stat">
+            <strong>{item.name}</strong>
+            <p className="lede">{templateLine(item)}</p>
+          </div>
+        ))}
+        {!report.templates.length && <p className="lede">Comparison starts after a send writes the template name on the sheet.</p>}
+        {report.unrecorded && <p className="lede">{report.unrecorded.contacted} contacted {report.unrecorded.contacted === 1 ? "lead has" : "leads have"} no template recorded, so they stay out of the comparison.</p>}
+      </div>
       {!!state.history.length && (
         <div className="card stack">
           <p className="label">Recent campaigns</p>
           {state.history.slice(0, 5).map((item) => (
-            <p key={`${item.id}-${item.at}`} className="lede">{item.sourceLabel}: {item.sent} {sample ? "previewed" : "sent"}, {item.failed} failed, {item.skipped} skipped</p>
+            <p key={`${item.id}-${item.at}`} className="lede">{item.sourceLabel}{item.templateName ? ` · ${item.templateName}` : ""}: {item.sent} {sample ? "previewed" : "sent"}, {item.failed} failed, {item.skipped} skipped</p>
           ))}
         </div>
       )}

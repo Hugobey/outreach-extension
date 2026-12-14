@@ -165,13 +165,13 @@ test("maps a last-contacted date and adds missing tracking columns without overw
     { headers: ["Email"], rows: [["maya@northstar.example"]] },
     suggestMappings(["Email"], [["maya@northstar.example"]]),
   );
-  assert.deepEqual(added.added, ["Status", "First contacted"]);
+  assert.deepEqual(added.added, ["Status", "First contacted", "Template"]);
   assert.equal(added.rows[0]?.at(-2), "");
   const kept = withTrackedColumns(
     { headers: ["Email", "Status"], rows: [["maya@northstar.example", "to contact"]] },
     suggestMappings(["Email", "Status"], [["maya@northstar.example", "to contact"]]),
   );
-  assert.deepEqual(kept.added, ["First contacted"]);
+  assert.deepEqual(kept.added, ["First contacted", "Template"]);
   assert.equal(kept.rows[0]?.[1], "to contact");
 });
 
@@ -213,12 +213,12 @@ function lead(partial: Partial<PreparedProspect> & Pick<PreparedProspect, "id" |
 
 test("a sheet refresh drops deleted leads and keeps the ones that remain", () => {
   const previous = [
-    lead({ id: "row-1", to: "maya@northstar.example", rowIndex: 1, review: "approved", edited: true, body: "Custom note" }),
+    lead({ id: "row-1", to: "maya@northstar.example", rowIndex: 1, review: "approved", edited: true, body: "Custom note", templateId: "intro", templateName: "Short introduction" }),
     lead({ id: "row-2", to: "gone@northstar.example", rowIndex: 2 }),
     lead({ id: "row-3", to: "ada@pico.example", rowIndex: 3, review: "approved" }),
   ];
   const fresh = [
-    lead({ id: "row-1", to: "maya@northstar.example", rowIndex: 1, body: "Regenerated", fields: { email: "maya@northstar.example", status: "to contact", estimated_mrr: "<$5K" } }),
+    lead({ id: "row-1", to: "maya@northstar.example", rowIndex: 1, body: "Regenerated", templateId: "followup", templateName: "Short follow-up", fields: { email: "maya@northstar.example", status: "to contact", estimated_mrr: "<$5K" } }),
     lead({ id: "row-2", to: "ada@pico.example", rowIndex: 2, body: "Regenerated" }),
     lead({ id: "row-3", to: "new@lumen.example", rowIndex: 3, body: "New lead", validation: { status: "unverified", reason: "" } }),
   ];
@@ -228,6 +228,7 @@ test("a sheet refresh drops deleted leads and keeps the ones that remain", () =>
   assert.equal(next[0]?.id, "row-1");
   assert.equal(next[0]?.review, "approved");
   assert.equal(next[0]?.body, "Custom note");
+  assert.equal(next[0]?.templateName, "Short introduction");
   assert.equal(next[0]?.fields.estimated_mrr, "<$5K");
   assert.equal(next[1]?.id, "row-3");
   assert.equal(next[1]?.rowIndex, 2);
@@ -294,7 +295,7 @@ test("maps First contacted and does not add a second date column", () => {
   const mappings = suggestMappings(["Email", "First contacted"], [["maya@northstar.example", ""]]);
   assert.equal(mappings.find((item) => item.column === "First contacted")?.field, "first_contacted");
   const tracked = withTrackedColumns({ headers: ["Email", "First contacted"], rows: [["maya@northstar.example", ""]] }, mappings);
-  assert.deepEqual(tracked.added, ["Status"]);
+  assert.deepEqual(tracked.added, ["Status", "Template"]);
 });
 
 test("an empty Last contacted column does not take the send date from First contacted", () => {
@@ -327,7 +328,7 @@ test("asks for a choice when two First contacted columns both have dates", () =>
     { headers: ["Email", "First contacted", "Premier contact"], rows: [["maya@northstar.example", "2026-04-02", "2026-05-01"]] },
     mappings,
   );
-  assert.deepEqual(tracked.added, ["Status"]);
+  assert.deepEqual(tracked.added, ["Status", "Template"]);
 });
 
 test("keeps the send date on First contacted when Last contacted is inserted", () => {

@@ -14,6 +14,7 @@ export const FIELD_IDS = [
   "status",
   "first_contacted",
   "last_contacted",
+  "template",
 ] as const;
 
 export type CanonicalField = (typeof FIELD_IDS)[number];
@@ -81,6 +82,11 @@ export type PreparedProspect = {
   firstContactedA1?: string;
   /** Older campaigns stored the date cell here. New sends do not write it. */
   lastContactedA1?: string;
+  /** Template column written after Gmail accepts the send. */
+  templateA1?: string;
+  /** Template that produced this message. A later rename does not change a sent row. */
+  templateId?: string;
+  templateName?: string;
 };
 
 export type CampaignMode = "sample" | "live";
@@ -89,6 +95,7 @@ export type Campaign = {
   id: string;
   createdAt: number;
   templateId: string;
+  templateName?: string;
   sourceLabel: string;
   mode: CampaignMode;
   prospects: PreparedProspect[];
@@ -201,6 +208,8 @@ export type CampaignSummary = {
   id: string;
   at: number;
   sourceLabel: string;
+  templateId?: string;
+  templateName?: string;
   prepared: number;
   sent: number;
   failed: number;
@@ -261,6 +270,7 @@ export const FIELD_LABELS: Record<MappingField, string> = {
   status: "Outreach status",
   first_contacted: "First contacted",
   last_contacted: "Last contacted",
+  template: "Template used",
   custom: "Custom field",
   ignore: "Don't import",
 };

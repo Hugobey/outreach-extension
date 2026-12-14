@@ -2,6 +2,7 @@ import { SHEET_STATUS_SENT } from "./campaign.ts";
 import { isToContact } from "./mapping.ts";
 import type {
   Campaign,
+  CampaignSummary,
   ErrorClass,
   LogEntry,
   PreparedProspect,
@@ -468,5 +469,16 @@ export function summarize(campaign: Campaign | null): {
     pending: prospects.filter((prospect) => prospect.review === "pending").length,
     approved: prospects.filter((prospect) => prospect.review === "approved").length,
     unknown: prospects.filter((prospect) => prospect.send === "unknown").length,
+  };
+}
+
+export function historyEntry(campaign: Campaign, at = Date.now()): CampaignSummary {
+  return {
+    id: campaign.id,
+    at,
+    sourceLabel: campaign.sourceLabel,
+    templateId: campaign.templateId,
+    templateName: campaign.templateName ?? "",
+    ...summarize(campaign),
   };
 }

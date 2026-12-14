@@ -2,7 +2,8 @@ import { extensionChrome, getAuthToken, removeCachedToken, type QueueCommand } f
 import { prospectCellA1, SHEET_STATUS_SENT, sheetDateFormula } from "../lib/campaign.ts";
 import { buildRawMessage, messageHeaderId } from "../lib/mime.ts";
 import { classifyGmailFailure, findSentMessage, GoogleApiError, sendRaw, writeSheetCells } from "../lib/google.ts";
-import { reduceQueue, summarize, type QueueEvent } from "../lib/queue.ts";
+import { historyEntry, reduceQueue, type QueueEvent } from "../lib/queue.ts";
+import { templateLabel } from "../lib/style.ts";
 import { loadState, saveState } from "../lib/storage.ts";
 import type { PersistedState, QueueSnapshot } from "../lib/types.ts";
 
@@ -38,8 +39,7 @@ function merge(state: PersistedState, snapshot: QueueSnapshot): PersistedState {
     : snapshot.campaign;
   let history = state.history;
   if (campaign && state.queue.running && !snapshot.queue.running) {
-    const counts = summarize(campaign);
-    history = [{ id: campaign.id, at: Date.now(), sourceLabel: campaign.sourceLabel, ...counts }, ...state.history.filter((item) => item.id !== campaign.id)].slice(0, 20);
+    history = [historyEntry(campaign), ...state.history.filter((item) => item.id !== campaign.id)].slice(0, 20);
   }
   return { ...state, campaign, queue: snapshot.queue, history };
 }
@@ -66,9 +66,20 @@ async function mirrorStatus(state: PersistedState, id: string): Promise<void> {
         rowIndex: prospect.rowIndex,
       })
     : undefined);
+  const templateRange = prospect.templateA1 ?? (sheet
+    ? prospectCellA1({
+        field: "template",
+        headers: sheet.headers,
+        mappings: state.mappings,
+        sheetTitle: sheet.sheetTitle,
+        headerRow: sheet.headerRow ?? 0,
+        rowIndex: prospect.rowIndex,
+      })
+    : undefined);
   const cells = [
     prospect.statusA1 ? { range: prospect.statusA1, value: SHEET_STATUS_SENT, input: "RAW" as const } : null,
     dateRange ? { range: dateRange, value: sheetDateFormula(), input: "USER_ENTERED" as const } : null,
+    templateRange ? { range: templateRange, value: templateLabel(prospect.templateName || campaign.templateName), input: "RAW" as const } : null,
   ].filter((cell): cell is { range: string; value: string; input: "RAW" | "USER_ENTERED" } => Boolean(cell));
   if (!cells.length) return;
   try {

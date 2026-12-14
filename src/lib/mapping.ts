@@ -40,6 +40,7 @@ const SYNONYMS: Record<CanonicalField, string[]> = {
   status: ["status", "outreach status", "email status", "lead status", "crm status", "statut", "etat"],
   first_contacted: ["first contacted", "first contact", "first contact date", "premier contact"],
   last_contacted: ["last contacted", "last contact", "last contact date", "dernier contact", "date de contact"],
+  template: ["template", "email template", "message template", "outreach template"],
 };
 
 const INDUSTRY_HINT =
@@ -532,6 +533,7 @@ export function withTrackedColumns(sheet: { headers: string[]; rows: string[][] 
   const specs = [
     { field: "status" as const, header: "Status", reason: "Status is read from the sheet. Only “to contact” or “to discuss” can be sent." },
     { field: "first_contacted" as const, header: "First contacted", reason: "The date is stored here when status becomes Sent. The sheet formats it." },
+    { field: "template" as const, header: "Template", reason: "The template name is stored here after Gmail accepts the send." },
   ];
   for (const spec of specs) {
     if (next.some((mapping) => mapping.field === spec.field)) continue;
@@ -570,7 +572,7 @@ export function columnDigest(values: string[]): string {
   return values.map((value) => cellHash(value)).join("");
 }
 
-const QUIET_FIELDS = new Set<MappingField>(["status", "first_contacted", "last_contacted"]);
+const QUIET_FIELDS = new Set<MappingField>(["status", "first_contacted", "last_contacted", "template"]);
 
 export function captureBaseline(
   sheet: { spreadsheetId: string; sheetTitle: string; headers: string[]; rows: string[][] },

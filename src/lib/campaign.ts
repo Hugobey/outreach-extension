@@ -2,6 +2,7 @@ import { statusRange } from "./google.ts";
 import { isAppStoreUrl, isPlayStoreUrl, normalizeEmail } from "./mapping.ts";
 import { messageHeaderId } from "./mime.ts";
 import { personalizeMessage } from "./personalize.ts";
+import { templateLabel } from "./style.ts";
 import type { Mapping, MappingField, PreparedProspect, ReviewStatus, Rule, SendStatus, Settings, SheetData, Template, Validation } from "./types.ts";
 
 const MATCH_FIELDS = ["full_name", "first_name", "last_name", "company_name", "app_name", "app_store_url", "website"] as const;
@@ -91,6 +92,8 @@ export function syncPreparedRows(previous: PreparedProspect[], fresh: PreparedPr
         suppressed: old.suppressed,
         review: old.review,
         send: old.send,
+        templateId: old.send === "sent" || old.edited ? old.templateId || item.templateId : item.templateId,
+        templateName: old.send === "sent" || old.edited ? old.templateName || item.templateName : item.templateName,
         retryable: old.retryable,
         attempts: old.attempts,
         gmailMessageId: old.gmailMessageId,
@@ -183,9 +186,17 @@ export function refreshWriteTargets(prospects: PreparedProspect[], sheet: SheetD
       headerRow,
       rowIndex: prospect.rowIndex,
     });
-    if (statusA1 === prospect.statusA1 && firstContactedA1 === prospect.firstContactedA1 && !prospect.lastContactedA1) return prospect;
+    const templateA1 = prospectCellA1({
+      field: "template",
+      headers: sheet.headers,
+      mappings,
+      sheetTitle: sheet.sheetTitle,
+      headerRow,
+      rowIndex: prospect.rowIndex,
+    });
+    if (statusA1 === prospect.statusA1 && firstContactedA1 === prospect.firstContactedA1 && templateA1 === prospect.templateA1 && !prospect.lastContactedA1) return prospect;
     changed = true;
-    return { ...prospect, statusA1, firstContactedA1, lastContactedA1: undefined };
+    return { ...prospect, statusA1, firstContactedA1, templateA1, lastContactedA1: undefined };
   });
   return changed ? next : prospects;
 }
@@ -227,6 +238,34 @@ export function writeLocalColumn(sheet: SheetData, mappings: Mapping[], field: M
 
 export function writeLocalStatus(sheet: SheetData, mappings: Mapping[], rowIndex: number, label: string): SheetData {
   return writeLocalColumn(sheet, mappings, "status", rowIndex, label);
+}
+
+const QUIET_COLUMN_FIELDS = new Set<MappingField>(["status", "first_contacted", "last_contacted", "template"]);
+
+/** Copy send columns from a fresh read. Those cells change after a send and must not ask for a new mapping. */
+export function copyQuietColumns(sheet: SheetData, mappings: Mapping[], headers: string[], rows: string[][]): SheetData {
+  if (sheet.headers.join("\n") !== headers.join("\n")) return sheet;
+  const indexes = mappings
+    .filter((mapping) => QUIET_COLUMN_FIELDS.has(mapping.field))
+    .map((mapping) => headers.indexOf(mapping.column))
+    .filter((index) => index >= 0);
+  if (!indexes.length) return sheet;
+  let changed = false;
+  const nextRows = sheet.rows.map((row, rowIndex) => {
+    const source = rows[rowIndex];
+    if (!source) return row;
+    let next = row;
+    for (const index of indexes) {
+      const value = source[index] ?? "";
+      if ((next[index] ?? "") === value) continue;
+      if (next === row) next = row.slice();
+      while (next.length <= index) next.push("");
+      next[index] = value;
+      changed = true;
+    }
+    return next;
+  });
+  return changed ? { ...sheet, rows: nextRows } : sheet;
 }
 
 export function buildProspect(input: {
@@ -285,6 +324,16 @@ export function buildProspect(input: {
       headerRow: input.headerRow,
       rowIndex: input.rowIndex,
     }),
+    templateA1: prospectCellA1({
+      field: "template",
+      headers: input.headers,
+      mappings: input.mappings,
+      sheetTitle: input.sheetTitle,
+      headerRow: input.headerRow,
+      rowIndex: input.rowIndex,
+    }),
+    templateId: input.template.id,
+    templateName: templateLabel(input.template.name),
   };
 }
 

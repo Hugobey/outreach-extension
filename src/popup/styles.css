@@ -820,6 +820,12 @@ summary { cursor: pointer; color: var(--text); }
 
 .stat small { display: block; margin-top: 2px; color: var(--faint); font-size: 11px; line-height: 1.3; }
 
+.template-stat { display: grid; gap: 2px; }
+
+.template-stat strong { font-size: 14px; letter-spacing: -0.01em; }
+
+.template-stat .lede { margin: 0; }
+
 .send-work {
   display: grid;
   gap: 8px;

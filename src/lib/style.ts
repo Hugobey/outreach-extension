@@ -149,6 +149,12 @@ export const VARIANT_LABELS: Record<NameKind, string> = {
   none: "No name",
 };
 
+/** Name written on the sheet and shown in the comparison. */
+export function templateLabel(name: string | undefined): string {
+  const text = (name ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+  return text || "Untitled";
+}
+
 export function withVariants(template: Template): Template {
   if (template.variants?.length) return template;
   const kinds = ["first_name", "last_name", "company", "none"] as const;
