@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyLiveStatuses, fieldsFromRow, matchesReviewQuery, prospectStatusA1, refreshWriteTargets, sheetDateFormula, syncPreparedRows, writeLocalColumn, writeLocalStatus } from "../src/lib/campaign.ts";
+import { applyLiveStatuses, fieldsFromRow, matchesReviewQuery, prospectStatusA1, refreshWriteTargets, sheetDateLabel, sheetDateSerial, syncPreparedRows, writeLocalColumn, writeLocalStatus } from "../src/lib/campaign.ts";
 import { appStoreTrackerLink, applySavedMapping, assignField, captureBaseline, claimFirstContacted, dateGate, describeSheetChanges, diffSheet, emailGate, extractTable, findSavedMapping, holdMappedFields, isToContact, keepColumnMappings, normalizeEmail, reviewSheetChanges, suggestMappings, withTrackedColumns } from "../src/lib/mapping.ts";
 import { AWKWARD_SAMPLE, STANDARD_SAMPLE } from "../src/lib/sample.ts";
 import type { PreparedProspect, SavedMapping } from "../src/lib/types.ts";
@@ -398,5 +398,8 @@ test("an inserted column moves the send-date cell with its header", () => {
   ]);
   assert.equal(moved.find((item) => item.column === "First contacted")?.field, "first_contacted");
   assert.equal(moved.find((item) => item.column === "Last contacted")?.field, "last_contacted");
-  assert.equal(sheetDateFormula(new Date(2026, 11, 9)), "=DATE(2026,12,9)");
+  assert.equal(sheetDateSerial(new Date(2026, 10, 16)), 46342);
+  assert.equal(sheetDateSerial(new Date(2026, 11, 14)), 46370);
+  assert.equal(sheetDateSerial(new Date(2026, 11, 9)), 46365);
+  assert.equal(sheetDateLabel(new Date(2026, 11, 14)), "2026-12-14");
 });

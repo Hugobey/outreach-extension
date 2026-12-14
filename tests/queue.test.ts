@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildRawMessage } from "../src/lib/mime.ts";
-import { classifyGmailFailure, columnLetter, decodeRfc2047, draftText, htmlToText, parseRetryAfter, parseSheetUrl, sheetLine, statusRange } from "../src/lib/google.ts";
+import { a1GridCell, classifyGmailFailure, columnLetter, decodeRfc2047, draftText, htmlToText, parseRetryAfter, parseSheetUrl, sheetLine, statusRange } from "../src/lib/google.ts";
 import { batchProgress, planSend, reduceQueue, remainingRunMs, type QueueEvent } from "../src/lib/queue.ts";
 import { sampleLookup, validateEmail, type DnsAnswer } from "../src/lib/validate-email.ts";
 import { emptyQueue } from "../src/lib/storage.ts";
@@ -225,6 +225,7 @@ test("sheet urls, retry delays, and gmail errors are classified", () => {
   assert.equal(columnLetter(25), "Z");
   assert.equal(columnLetter(26), "AA");
   assert.equal(statusRange("Prospects", 0, 3, 1), "'Prospects'!D2");
+  assert.deepEqual(a1GridCell("'Feuille 1'!O360"), { row: 359, column: 14 });
 });
 
 test("a gmail draft prefers plain text and decodes the subject", () => {

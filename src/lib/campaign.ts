@@ -204,10 +204,26 @@ export function refreshWriteTargets(prospects: PreparedProspect[], sheet: SheetD
 /** Status cell written after Gmail accepts a send. Matches the CRM dropdown. */
 export const SHEET_STATUS_SENT = "Sent";
 
-/** Locale-independent date. Sheets evaluates it and applies the column’s date format. */
-export function sheetDateFormula(now = new Date()): string {
-  return `=DATE(${now.getFullYear()},${now.getMonth() + 1},${now.getDate()})`;
+/**
+ * Sheets date serial for a calendar day. A French locale rejects =DATE(y,m,d)
+ * because the argument separator is a semicolon, and that formula shows #ERROR!.
+ * The serial is the same kind of value the existing First contacted dates use.
+ */
+export function sheetDateSerial(now = new Date()): number {
+  const day = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const epoch = Date.UTC(1899, 11, 30);
+  return Math.round((day - epoch) / 86400000);
 }
+
+/** Calendar day shown in the extension's own sheet preview. */
+export function sheetDateLabel(now = new Date()): string {
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
+/** Matches the date format on the recent First contacted cells. */
+export const SHEET_DATE_PATTERN = "yyyy-mm-dd";
 
 export function outreachLabel(prospect: { send: SendStatus; review: ReviewStatus }): string {
   if (prospect.send === "sent") return "Sent";

@@ -146,17 +146,57 @@ export async function addSheetColumn(
   await writeSheetCell(token, spreadsheetId, range, header);
 }
 
-export async function writeSheetCell(token: string, spreadsheetId: string, range: string, value: string): Promise<void> {
+export async function writeSheetCell(token: string, spreadsheetId: string, range: string, value: string | number): Promise<void> {
   await writeSheetCells(token, spreadsheetId, [{ range, value }]);
+}
+
+/** Turn one A1 cell, including a quoted sheet name, into a 0-based grid cell. */
+export function a1GridCell(range: string): { row: number; column: number } | null {
+  const match = range.match(/!([A-Z]+)(\d+)$/i);
+  if (!match) return null;
+  let column = 0;
+  for (const char of match[1].toUpperCase()) column = column * 26 + char.charCodeAt(0) - 64;
+  const row = Number(match[2]);
+  if (!row || column < 1) return null;
+  return { row: row - 1, column: column - 1 };
+}
+
+/** Show a First contacted serial with the same date format as the recent rows. Does not change any other column. */
+export async function formatDateCell(token: string, spreadsheetId: string, sheetTitle: string, range: string, pattern: string): Promise<void> {
+  const cell = a1GridCell(range);
+  if (!cell) return;
+  const tabs = await listTabs(token, spreadsheetId);
+  const sheetId = tabs.tabs.find((tab) => tab.title === sheetTitle)?.sheetId;
+  if (sheetId === undefined) return;
+  await googleJson(token, `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, {
+    method: "POST",
+    body: JSON.stringify({
+      requests: [
+        {
+          repeatCell: {
+            range: {
+              sheetId,
+              startRowIndex: cell.row,
+              endRowIndex: cell.row + 1,
+              startColumnIndex: cell.column,
+              endColumnIndex: cell.column + 1,
+            },
+            cell: { userEnteredFormat: { numberFormat: { type: "DATE", pattern } } },
+            fields: "userEnteredFormat.numberFormat",
+          },
+        },
+      ],
+    }),
+  });
 }
 
 export async function writeSheetCells(
   token: string,
   spreadsheetId: string,
-  updates: { range: string; value: string; input?: "RAW" | "USER_ENTERED" }[],
+  updates: { range: string; value: string | number; input?: "RAW" | "USER_ENTERED" }[],
 ): Promise<void> {
   if (!updates.length) return;
-  const groups = new Map<"RAW" | "USER_ENTERED", { range: string; value: string }[]>();
+  const groups = new Map<"RAW" | "USER_ENTERED", { range: string; value: string | number }[]>();
   for (const item of updates) {
     const input = item.input ?? "RAW";
     const list = groups.get(input) ?? [];

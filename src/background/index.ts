@@ -1,7 +1,7 @@
 import { extensionChrome, getAuthToken, removeCachedToken, type QueueCommand } from "../lib/auth.ts";
-import { prospectCellA1, SHEET_STATUS_SENT, sheetDateFormula } from "../lib/campaign.ts";
+import { prospectCellA1, SHEET_DATE_PATTERN, SHEET_STATUS_SENT, sheetDateSerial } from "../lib/campaign.ts";
 import { buildRawMessage, messageHeaderId } from "../lib/mime.ts";
-import { classifyGmailFailure, findSentMessage, GoogleApiError, sendRaw, writeSheetCells } from "../lib/google.ts";
+import { classifyGmailFailure, findSentMessage, formatDateCell, GoogleApiError, sendRaw, writeSheetCells } from "../lib/google.ts";
 import { historyEntry, reduceQueue, type QueueEvent } from "../lib/queue.ts";
 import { templateLabel } from "../lib/style.ts";
 import { loadState, saveState } from "../lib/storage.ts";
@@ -76,15 +76,15 @@ async function mirrorStatus(state: PersistedState, id: string): Promise<void> {
         rowIndex: prospect.rowIndex,
       })
     : undefined);
-  const cells = [
-    prospect.statusA1 ? { range: prospect.statusA1, value: SHEET_STATUS_SENT, input: "RAW" as const } : null,
-    dateRange ? { range: dateRange, value: sheetDateFormula(), input: "USER_ENTERED" as const } : null,
-    templateRange ? { range: templateRange, value: templateLabel(prospect.templateName || campaign.templateName), input: "RAW" as const } : null,
-  ].filter((cell): cell is { range: string; value: string; input: "RAW" | "USER_ENTERED" } => Boolean(cell));
+  const cells: { range: string; value: string | number; input: "RAW" }[] = [];
+  if (prospect.statusA1) cells.push({ range: prospect.statusA1, value: SHEET_STATUS_SENT, input: "RAW" });
+  if (dateRange) cells.push({ range: dateRange, value: sheetDateSerial(), input: "RAW" });
+  if (templateRange) cells.push({ range: templateRange, value: templateLabel(prospect.templateName || campaign.templateName), input: "RAW" });
   if (!cells.length) return;
   try {
     const token = await getAuthToken(false);
     await writeSheetCells(token, campaign.spreadsheetId, cells);
+    if (dateRange && sheet) await formatDateCell(token, campaign.spreadsheetId, sheet.sheetTitle, dateRange, SHEET_DATE_PATTERN);
   } catch {
     // A sheet update must not change a send that Gmail already accepted.
   }

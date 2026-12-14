@@ -35,7 +35,7 @@ The extension uses `chrome.identity` and a Chrome extension OAuth client. There 
 
 Scopes:
 
-- `spreadsheets` reads the tab you choose. A sent email sets Status to Sent and stores a date in First contacted. The sheet keeps that column’s date format.
+- `spreadsheets` reads the tab you choose. A sent email sets Status to Sent and stores a date serial in First contacted, shown as yyyy-mm-dd. Last contacted is not written.
 - `drive.metadata.readonly` lists spreadsheet names, not file contents.
 - `gmail.send` sends as the signed-in user.
 - `gmail.metadata` checks Sent for a message id. It does not read the inbox.
@@ -57,7 +57,7 @@ Invalid addresses are never queued. Unverified addresses wait for an explicit se
 
 Gmail's saved Templates feature has no API. Gmail stores them as drafts. The template step can copy a draft into the one Outreach template. The original draft stays in Gmail. The same subject and message are used for every row. The greeting fills in from the contact: a first name, a last name, a company, or a plain "Hi,". A single word in a full-name column is treated as a first name. A surname-only column has to be mapped to Contact last name. No model rewrites a message while sending.
 
-Only rows whose status is "to contact" or "to discuss" can be approved or sent. When Gmail accepts a message, that status becomes "Sent". First contacted receives the date, and the sheet’s date format displays it. Approving a row does not change the sheet. The review card shows an App Store Tracker link for each Apple listing. `https://apps.apple.com/us/app/sylvi-language-penpals/id6478706305` becomes `https://www.appstoretracker.com/app/sylvi-language-penpals-6478706305`. The email body leaves that link out.
+Only rows whose status is "to contact" or "to discuss" can be approved or sent. When Gmail accepts a message, that status becomes "Sent". First contacted receives a date serial formatted yyyy-mm-dd. A `=DATE(year,month,day)` formula is not used, because this sheet’s locale rejects the commas and shows `#ERROR!`. Approving a row does not change the sheet. The review card shows an App Store Tracker link for each Apple listing. `https://apps.apple.com/us/app/sylvi-language-penpals/id6478706305` becomes `https://www.appstoretracker.com/app/sylvi-language-penpals-6478706305`. The email body leaves that link out.
 
 The default copy follows the maintained MobileGems templates. The archive of previously sent mail is not stored in this repo and is not used as training data.
 
