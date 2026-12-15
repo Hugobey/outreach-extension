@@ -64,6 +64,10 @@ export function clientIdProblem(clientId: string): string {
 }
 
 export function explainAuthError(message: string): string {
+  if (/origin_mismatch|javascript origin/i.test(message)) {
+    const origin = globalThis.location?.origin || "this page";
+    return `Google refused ${origin}. On a Web application client, add that exact address under Authorized JavaScript origins. No path and no trailing slash. A Chrome extension client cannot be used here.`;
+  }
   if (/bad client id/i.test(message)) {
     if (isWebApp()) {
       return "Google rejected this OAuth client. Use a Web application client, add this site under Authorized JavaScript origins, and paste that client id.";

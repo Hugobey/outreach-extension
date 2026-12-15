@@ -33,6 +33,7 @@ export function ConnectScreen() {
   const [webClientId, setWebClientId] = useState(() => (web ? localStorage.getItem(WEB_CLIENT_STORAGE_KEY) ?? "" : ""));
   const clientProblem = installed ? clientIdProblem(web ? webClientId.trim() : oauthClientId()) : "";
   const extensionId = web ? "" : extensionChrome()?.runtime?.id ?? "";
+  const origin = web ? window.location.origin : "";
   return (
     <section className="stack">
       <h1>Review every email before it leaves.</h1>
@@ -62,7 +63,7 @@ export function ConnectScreen() {
       </div>
       <Quiet data-action="sample-awkward" onClick={() => useSample("awkward")}>Try awkward column names</Quiet>
       {!installed && <p className="lede">This preview keeps sample data in the browser. Install the extension to connect Google.</p>}
-      {web && <p className="lede">Keep this tab open while the queue is sending. Closing it pauses the wait until you open the app again.</p>}
+      {web && <p className="lede">Google must allow <span className="mono">{origin}</span> on a Web application client. Keep this tab open while the queue is sending.</p>}
       {clientProblem && !(web && !webClientId.trim()) && <p className="notice error" role="alert">{clientProblem}</p>}
       {extensionId && <p className="lede">Extension id <span className="mono">{extensionId}</span>. The Google Cloud client must use this exact id.</p>}
       <div className="card stack">
@@ -80,7 +81,7 @@ export function ConnectScreen() {
         {web ? (
           <ol className="perms">
             <li>Create an OAuth client of type Web application. Do not use a client secret.</li>
-            <li>Add this site’s address under Authorized JavaScript origins. For local use that is http://localhost:5173.</li>
+            <li>Under Authorized JavaScript origins, add {origin}. No path and no trailing slash. Do not use the Chrome extension client.</li>
             <li>Enable the Gmail API, Google Sheets API, and Google Drive API. Paste the client id above.</li>
           </ol>
         ) : (
