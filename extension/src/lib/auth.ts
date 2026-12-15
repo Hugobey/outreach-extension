@@ -36,10 +36,17 @@ type ChromeApi = {
   };
 };
 
+export const WEB_RUNTIME_ID = "web";
+export const WEB_CLIENT_STORAGE_KEY = "mg-outreach-web-client-id";
+
 export function extensionChrome(): ChromeApi | null {
   const chromeApi = (globalThis as { chrome?: ChromeApi }).chrome;
   if (!chromeApi?.runtime?.id) return null;
   return chromeApi;
+}
+
+export function isWebApp(): boolean {
+  return extensionChrome()?.runtime?.id === WEB_RUNTIME_ID;
 }
 
 export function oauthClientId(): string {
@@ -48,6 +55,9 @@ export function oauthClientId(): string {
 
 export function clientIdProblem(clientId: string): string {
   if (!clientId || clientId.includes("REPLACE_WITH")) {
+    if (isWebApp()) {
+      return "Paste a Google OAuth client id of type Web application. Add this site under Authorized JavaScript origins, then connect again.";
+    }
     return "Google never opens because this build still has the placeholder OAuth client. Paste the Chrome extension client id into oauth.local.json, run npm run build, and reload the extension. An id typed only into dist/manifest.json is wiped on the next build.";
   }
   return "";
@@ -55,12 +65,16 @@ export function clientIdProblem(clientId: string): string {
 
 export function explainAuthError(message: string): string {
   if (/bad client id/i.test(message)) {
+    if (isWebApp()) {
+      return "Google rejected this OAuth client. Use a Web application client, add this site under Authorized JavaScript origins, and paste that client id.";
+    }
     return "Google rejected this OAuth client. The Cloud client must be type Chrome extension, and its application id must match the id on chrome://extensions. Then rebuild and reload.";
   }
   if (/did not approve|canceled|cancelled|closed the/i.test(message)) {
     return "The Google window closed before access was granted. Click Connect Gmail again. If you did not see a window, check behind this browser and on other desktops.";
   }
   if (/not signed in|sign in/i.test(message)) {
+    if (isWebApp()) return "Connect Gmail again. This tab keeps the Google token only until you close it.";
     return "Sign in to Chrome with the Google account you want to send from, then click Connect Gmail again.";
   }
   return message;

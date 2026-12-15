@@ -1,0 +1,223 @@
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --raise: #ffffff;
+  --sunken: #f6f6f7;
+  --line: rgba(17, 17, 17, 0.08);
+  --line-strong: rgba(17, 17, 17, 0.14);
+  --text: #111111;
+  --muted: #5c5c5c;
+  --faint: #737373;
+  --accent: #111111;
+  --accent-ink: #ffffff;
+  --amber: #8a5a00;
+  --amber-ink: #fff8eb;
+  --danger: #b42318;
+  --ice: #111111;
+  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --radius: 12px;
+}
+
+html, body, #root {
+  height: auto;
+}
+
+body {
+  min-height: 100%;
+  background: #f3f3f4;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+#root {
+  width: min(760px, calc(100% - 32px));
+  margin: 32px auto;
+  min-height: calc(100vh - 64px);
+  background: #fff;
+  border: 1px solid rgba(17, 17, 17, 0.08);
+  border-radius: 16px;
+}
+
+.app {
+  min-height: calc(100vh - 64px);
+}
+
+.app[data-step="review"] {
+  height: calc(100vh - 64px);
+  overflow: hidden;
+}
+
+.gem { display: none; }
+
+.top {
+  padding: 28px 32px 8px;
+}
+
+.brand strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.rail {
+  padding: 8px 32px 20px;
+}
+
+.rail-meta,
+.field span,
+.label {
+  font-family: var(--font);
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.step-list {
+  gap: 14px;
+  margin-top: 12px;
+  flex-wrap: nowrap;
+}
+
+.step-list button {
+  flex: none;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.main {
+  padding: 4px 32px 40px;
+  gap: 16px;
+}
+
+h1 {
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+
+.lede {
+  font-size: 15px;
+  line-height: 1.5;
+  max-width: 42em;
+}
+
+.stack { gap: 16px; }
+
+.primary,
+.quiet,
+.danger,
+.text-button {
+  min-height: 40px;
+  border-radius: 8px;
+}
+
+.actions > .primary {
+  flex: 1 0 100%;
+  min-height: 44px;
+}
+
+.actions > .quiet,
+.stack > .quiet {
+  flex: 0 0 auto;
+  justify-self: start;
+  width: auto;
+  background: #fff;
+}
+
+.icon-button:hover,
+.quiet:hover,
+.text-button:hover,
+.icon-pen:hover {
+  background: rgba(17, 17, 17, 0.04);
+}
+
+.card,
+.row-card,
+.review-row,
+.detail-sheet,
+.send-work,
+.send-timer {
+  box-shadow: none;
+}
+
+.chip.on {
+  color: var(--text);
+  border-color: rgba(17, 17, 17, 0.45);
+}
+
+.review-row.on {
+  border-color: rgba(17, 17, 17, 0.55);
+}
+
+.review-row.will-send {
+  border-color: rgba(17, 17, 17, 0.16);
+  background: #f6f6f7;
+  box-shadow: inset 3px 0 0 #111;
+}
+
+.icon-pen.on {
+  border-color: rgba(17, 17, 17, 0.45);
+  color: var(--text);
+}
+
+.who-email,
+.review-row .snippet {
+  color: var(--muted);
+}
+
+.who-mrr { color: var(--text); }
+
+.sheet-line { color: var(--faint); }
+
+.validity.good,
+.pill.good {
+  color: #067647;
+}
+
+.pill.good { border-color: rgba(6, 118, 71, 0.35); }
+
+.send-check {
+  border-color: rgba(17, 17, 17, 0.4);
+}
+
+.dock {
+  background: #fff;
+  padding-bottom: 8px;
+}
+
+a {
+  text-underline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+  #root {
+    width: 100%;
+    margin: 0;
+    min-height: 100vh;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .app {
+    min-height: 100vh;
+  }
+
+  .app[data-step="review"] {
+    height: 100vh;
+  }
+
+  .top,
+  .rail {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+
+  .main {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+
+  h1 { font-size: 24px; }
+}
