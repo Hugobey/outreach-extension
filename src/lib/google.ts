@@ -89,6 +89,34 @@ export async function readGrid(token: string, spreadsheetId: string, sheetTitle:
   return data.values ?? [];
 }
 
+/** The CRM tab was renamed. A saved "Feuille 1" read becomes Main when that tab is present. */
+export function replacementSheetTitle(saved: string, tabs: { title: string }[]): string | null {
+  if (tabs.some((tab) => tab.title === saved)) return null;
+  if (saved === "Feuille 1" && tabs.some((tab) => tab.title === "Main")) return "Main";
+  return null;
+}
+
+export function missingSheetRange(error: unknown): boolean {
+  return error instanceof GoogleApiError && error.status === 400 && /unable to parse range/i.test(error.message);
+}
+
+/** Read a tab, and if it was renamed from Feuille 1 to Main, read Main and report that title. */
+export async function readLiveGrid(
+  token: string,
+  spreadsheetId: string,
+  sheetTitle: string,
+): Promise<{ sheetTitle: string; values: string[][] }> {
+  try {
+    return { sheetTitle, values: await readGrid(token, spreadsheetId, sheetTitle) };
+  } catch (error) {
+    if (!missingSheetRange(error)) throw error;
+    const meta = await listTabs(token, spreadsheetId);
+    const next = replacementSheetTitle(sheetTitle, meta.tabs);
+    if (!next) throw error;
+    return { sheetTitle: next, values: await readGrid(token, spreadsheetId, next) };
+  }
+}
+
 export async function gmailAddress(token: string): Promise<string> {
   const data = await googleJson<{ emailAddress?: string }>(token, "https://gmail.googleapis.com/gmail/v1/users/me/profile");
   return data.emailAddress ?? "";

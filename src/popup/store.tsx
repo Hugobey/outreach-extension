@@ -7,8 +7,11 @@ import {
   GoogleApiError,
   listSpreadsheets,
   listTabs,
+  missingSheetRange,
   readGmailIdentity,
   readGrid,
+  readLiveGrid,
+  replacementSheetTitle,
   type SpreadsheetFile,
 } from "../lib/google.ts";
 import { applySavedMapping, assignField, baselineSignature, captureBaseline, dateGate, emailGate, extractTable, findSavedMapping, holdMappedFields, isToContact, normalizeEmail, reviewSheetChanges, suggestMappings, withTrackedColumns } from "../lib/mapping.ts";
@@ -147,6 +150,10 @@ function explainGoogle(error: unknown): string {
   if (error instanceof GoogleApiError && (error.status === 401 || error.status === 403)) {
     return "Google refused this request. Log out, reload the extension, and connect the Helix Growth account again. Keep the consent screen in Testing.";
   }
+  if (missingSheetRange(error)) {
+    const name = error instanceof GoogleApiError ? error.message.match(/'([^']+)'!/)?.[1] : "";
+    return name ? `The sheet tab “${name}” is gone. Choose the tab again from Import.` : "That sheet tab is gone. Choose the tab again from Import.";
+  }
   return error instanceof Error ? error.message : "Something went wrong.";
 }
 
@@ -194,12 +201,14 @@ async function fetchLiveTable(
   baseline: SheetBaseline | null,
 ): Promise<{ sheet: SheetData; mappings: Mapping[]; changes: SheetChange[]; baseline: SheetBaseline | null; added: string[] }> {
   const token = await getAuthToken(false);
-  const grid = await readGrid(token, sheet.spreadsheetId, sheet.sheetTitle);
-  const table = extractTable(grid);
+  const live = await readLiveGrid(token, sheet.spreadsheetId, sheet.sheetTitle);
+  const named = live.sheetTitle === sheet.sheetTitle ? sheet : { ...sheet, sheetTitle: live.sheetTitle };
+  const namedBaseline = baseline && live.sheetTitle !== sheet.sheetTitle ? { ...baseline, sheetTitle: live.sheetTitle } : baseline;
+  const table = extractTable(live.values);
   if (!table.headers.length) throw new Error("That tab does not have a header row.");
   const held = holdMappedFields(mappings, suggestMappings(table.headers, table.rows));
-  const raw: SheetData = { ...sheet, headers: table.headers, rows: table.rows, headerRow: table.headerRow };
-  return finishAdopt(raw, held, baseline);
+  const raw: SheetData = { ...named, headers: table.headers, rows: table.rows, headerRow: table.headerRow };
+  return finishAdopt(raw, held, namedBaseline);
 }
 
 async function validateFreshProspects(sheet: SheetData, prospects: PreparedProspect[], knownIds: Set<string>): Promise<PreparedProspect[]> {
@@ -307,9 +316,27 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
         setBusy("Updating the sheet…");
         try {
           const token = await getAuthToken(false);
+          const spreadsheetId = current.sheet.spreadsheetId;
+          const headerRow = current.sheet.headerRow ?? 0;
           const start = current.sheet.headers.length;
-          for (let index = 0; index < tracked.added.length; index += 1) {
-            await addSheetColumn(token, current.sheet.spreadsheetId, current.sheet.sheetTitle, current.sheet.headerRow ?? 0, start + index, tracked.added[index] ?? "");
+          const writeColumns = async (title: string) => {
+            for (let index = 0; index < tracked.added.length; index += 1) {
+              await addSheetColumn(token, spreadsheetId, title, headerRow, start + index, tracked.added[index] ?? "");
+            }
+          };
+          let sheetTitle = current.sheet.sheetTitle;
+          try {
+            await writeColumns(sheetTitle);
+          } catch (error) {
+            if (!missingSheetRange(error)) throw error;
+            const meta = await listTabs(token, current.sheet.spreadsheetId);
+            const next = replacementSheetTitle(sheetTitle, meta.tabs);
+            if (!next) throw error;
+            sheetTitle = next;
+            await writeColumns(sheetTitle);
+          }
+          if (sheetTitle !== current.sheet.sheetTitle) {
+            tracked.sheet = { ...tracked.sheet, sheetTitle };
           }
         } catch (error) {
           setNotice({ tone: "error", text: explainGoogle(error) });
@@ -926,25 +953,28 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
       pollingRef.current = true;
       try {
         const token = await getAuthToken(false);
-        const grid = await readGrid(token, spreadsheetId, sheetTitle);
+        const live = await readLiveGrid(token, spreadsheetId, sheetTitle);
         if (cancel || refreshEpoch.current !== epoch) return;
-        const table = extractTable(grid);
+        const table = extractTable(live.values);
         if (!table.headers.length) return;
         setState((latest) => {
           if (!latest?.sheet || latest.queue.running || latest.sheet.mode !== "live" || refreshEpoch.current !== epoch) return latest;
-          const raw: SheetData = { ...latest.sheet, headers: table.headers, rows: table.rows, headerRow: table.headerRow };
-          const headerDrift = Boolean(latest.sheetBaseline && latest.sheetBaseline.headers.join("\n") !== table.headers.join("\n"));
+          const renamed = live.sheetTitle !== latest.sheet.sheetTitle;
+          const sheetBaselineIn = renamed && latest.sheetBaseline ? { ...latest.sheetBaseline, sheetTitle: live.sheetTitle } : latest.sheetBaseline;
+          const raw: SheetData = { ...latest.sheet, sheetTitle: live.sheetTitle, headers: table.headers, rows: table.rows, headerRow: table.headerRow };
+          const headerDrift = Boolean(sheetBaselineIn && sheetBaselineIn.headers.join("\n") !== table.headers.join("\n"));
           const held = headerDrift ? holdMappedFields(latest.mappings, suggestMappings(table.headers, table.rows)) : latest.mappings;
-          const changes = reviewSheetChanges(latest.sheetBaseline, raw, held);
+          const changes = reviewSheetChanges(sheetBaselineIn, raw, held);
           const mappings = headerDrift && !sameMappingChoice(latest.mappings, held) ? held : latest.mappings;
           const replaceSheet = Boolean(latest.sheetBaseline) && sheetSignature(table.headers, table.rows) !== sheetSignature(latest.sheet.headers, latest.sheet.rows) && (changes.length > 0 || headerDrift);
           const quietSheet = replaceSheet || headerDrift ? latest.sheet : copyQuietColumns(latest.sheet, mappings, table.headers, table.rows);
-          let sheetBaseline = latest.sheetBaseline;
+          let sheetBaseline = sheetBaselineIn;
           if (changes.length === 0) {
             const nextBaseline = captureBaseline(raw, mappings.filter((item) => table.headers.includes(item.column)));
             if (baselineSignature(sheetBaseline) !== baselineSignature(nextBaseline)) sheetBaseline = nextBaseline;
           }
-          const writeSheet = replaceSheet ? raw : quietSheet;
+          const chosen = replaceSheet ? raw : quietSheet;
+          const writeSheet = renamed ? { ...chosen, sheetTitle: live.sheetTitle } : chosen;
           const prospects = latest.campaign
             ? refreshWriteTargets(applyLiveStatuses(latest.campaign.prospects, table.headers, table.rows, mappings), writeSheet, mappings)
             : null;
