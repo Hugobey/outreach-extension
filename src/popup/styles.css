@@ -302,18 +302,21 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 }
 
 .review-screen.open-detail > .review-list {
-  flex: 0 1 36%;
-  min-height: 120px;
-  max-height: 42%;
+  display: none;
 }
 
 .review-search input {
   padding: 8px 10px;
 }
 
+.review-screen.open-detail {
+  height: 100%;
+}
+
 .review-screen.open-detail > .detail-sheet {
   flex: 1 1 auto;
   min-height: 0;
+  height: 100%;
   max-height: none;
   overflow: hidden;
   display: flex;
