@@ -7,7 +7,7 @@ description: Design references for the Outreach web app. Use when changing how t
 
 The web app is the same product as the Chrome extension. Change appearance only. Do not add steps, effects, or screens.
 
-Look: Cal.com. White page, black text, one black primary action, plenty of space, and an obvious next step. No glow, no 3D scroll, and no slide deck.
+Look: Cal.com’s booking card, not a grey admin form. Warm paper behind a white card, near-black ink, one black pill for the next step, and a little motion when the step changes. No cool grey slab, no 3D scroll, and no slide deck.
 
 Web-only overrides live in `web/src/theme.css`. The extension keeps its dark side panel. Aceternity Pro blocks are not copied.
 

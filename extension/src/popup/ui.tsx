@@ -1,6 +1,15 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { isWebApp } from "../lib/auth.ts";
 
 export function Gem() {
+  if (isWebApp()) {
+    return (
+      <svg className="gem mark" viewBox="0 0 32 32" aria-hidden="true">
+        <rect className="mark-face" x="1" y="1" width="30" height="30" rx="10" />
+        <path className="mark-line" d="M9 13h14M9 17h10M9 21h6" />
+      </svg>
+    );
+  }
   return (
     <svg className="gem" viewBox="0 0 32 32" aria-hidden="true">
       <rect x="1" y="1" width="30" height="30" rx="8" fill="#17191e" stroke="rgba(243,240,232,0.14)" />

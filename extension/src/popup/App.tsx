@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { StepId } from "../lib/types.ts";
 import { ConnectScreen, GenerateScreen, ImportScreen, MapScreen, MappingCheck, ResultsScreen, ReviewScreen, SendScreen, SettingsDrawer, STEP_ORDER, TemplateScreen } from "./screens.tsx";
 import { useOutreach } from "./store.tsx";
+import { StepBody } from "./step-frame.tsx";
 import { Gem } from "./ui.tsx";
 
 function available(step: StepId, hasSheet: boolean, hasCampaign: boolean, hasApproved: boolean): boolean {
@@ -69,7 +70,7 @@ export function App() {
         <p className={`notice ${notice.tone}`} role={notice.tone === "error" ? "alert" : "status"}>{notice.text}</p>
       )}
       <MappingCheck />
-      <main className="main">{screen}</main>
+      <StepBody step={state.step}>{screen}</StepBody>
       {settingsOpen && <SettingsDrawer onClose={() => setSettingsOpen(false)} />}
     </div>
   );
