@@ -118,8 +118,22 @@ async function dispatchOne(state: PersistedState): Promise<void> {
     return;
   }
 
+  let token = "";
   try {
-    const token = await getAuthToken(false);
+    token = await getAuthToken(false);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Google did not return a token.";
+    await commit(currentState, {
+      type: "failed",
+      id: prospect.id,
+      errorClass: "auth",
+      message,
+      now: Date.now(),
+    });
+    return;
+  }
+
+  try {
     if (prospect.attempts > 1) {
       const existing = await findSentMessage(token, prospect.messageHeaderId);
       if (existing) {
@@ -168,10 +182,11 @@ async function dispatchOne(state: PersistedState): Promise<void> {
       });
       await mirrorStatus(currentState, prospect.id);
     } else {
+      const detail = error instanceof Error ? error.message.replace(/\s+/g, " ").trim().slice(0, 160) : "";
       currentState = await commit(currentState, {
         type: "unknown",
         id: prospect.id,
-        message: "The request ended without a confirmed result.",
+        message: detail ? `${detail}. The request ended without a confirmed result.` : "The request ended without a confirmed result.",
         now: Date.now(),
       });
       await mirrorStatus(currentState, prospect.id);

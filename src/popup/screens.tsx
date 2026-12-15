@@ -434,6 +434,7 @@ export function ReviewScreen() {
     ? [nameKindLabel(openRow.fields.name_kind), shortAppTitle(openRow.fields.app_label || openRow.fields.app_name || "") || openRow.fields.company_name, openRow.fields.industry, mrrLabel(openRow.fields.estimated_mrr)].filter(Boolean).join(" · ")
     : "";
   const willSendCount = prospects.filter((item) => item.review === "approved" && isToContact(item.fields.status) && item.send !== "sent").length;
+  const unconfirmed = prospects.find((item) => item.send === "unknown");
 
   const openTitle = openRow ? listTitle(openRow) : "";
   const openPerson = openRow ? contactName(openRow) : "";
@@ -591,6 +592,11 @@ export function ReviewScreen() {
           ))}
         </div>
         {message && <p className="notice warn" role="status">{message}</p>}
+        {unconfirmed && (
+          <p className="notice warn" role="status">
+            Sending is paused on {listTitle(unconfirmed)}. The other selected emails wait until that send is checked.
+          </p>
+        )}
         {state.sheetChanges.length > 0 && <p className="notice warn" role="status">The sheet changed. Confirm the mapping before queueing.</p>}
         {openRow ? (
           <Primary
@@ -606,7 +612,7 @@ export function ReviewScreen() {
           </Primary>
         ) : (
           <Primary data-action="to-send" disabled={willSendCount === 0 || state.sheetChanges.length > 0} onClick={() => go("send")}>
-            {willSendCount === 1 ? "Add 1 lead to the queue" : `Add ${willSendCount} leads to the queue`}
+            {unconfirmed ? "Resolve the paused send" : willSendCount === 1 ? "Add 1 lead to the queue" : `Add ${willSendCount} leads to the queue`}
           </Primary>
         )}
       </div>
