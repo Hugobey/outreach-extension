@@ -315,15 +315,15 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
   flex: 1 1 auto;
   min-height: 0;
   max-height: none;
-  overflow: auto;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
 
 .review-screen.open-detail .detail-sheet .split {
-  flex: 1 0 auto;
-  min-height: 100%;
-  overflow: visible;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
@@ -380,20 +380,21 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 .review-screen > .dock { flex: none; }
 
 .review-screen.open-detail .email-card {
-  flex: 1 0 auto;
+  flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  overflow: visible;
+  overflow: hidden;
   gap: 8px;
   padding: 8px;
 }
 
 .review-screen.open-detail .field-message {
-  flex: 1 0 auto;
+  flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .review-screen.open-detail .field-message .field {
@@ -417,10 +418,11 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 }
 
 .review-screen.open-detail .field-message .mail-editor-wrap {
-  flex: 1 0 auto;
+  flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .review-screen.open-detail .mail-toolbar {
@@ -430,10 +432,10 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 }
 
 .review-screen.open-detail .mail-editor {
-  flex: 1 0 auto;
-  min-height: 280px;
+  flex: 1 1 auto;
+  min-height: 0;
   height: auto;
-  overflow: visible;
+  overflow: auto;
 }
 
 .review-screen.open-detail .signature-preview {
@@ -660,15 +662,6 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
   font-size: 13px;
   font-weight: 600;
   line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
-.who-status {
-  margin: 0;
-  min-width: 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 

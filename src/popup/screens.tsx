@@ -411,6 +411,7 @@ export function ReviewScreen() {
     setOpenId(id);
     setSubject(row?.subject ?? "");
     setBody(row?.body ?? "");
+    setMailTall(true);
     if (id !== expandedId) setExpandedId("");
   };
   const toggleMessage = (id: string) => {
@@ -494,7 +495,6 @@ export function ReviewScreen() {
                   </div>
                   {person && person !== title && <p className="who-person" title={person}>{person}</p>}
                   <p className="who-email" title={email}>{email}</p>
-                  <p className="who-status">{sheetStatus(item)}</p>
                   {mrr && <p className="who-mrr" title={mrr}>{mrr}</p>}
                   <p className={`snippet${expanded ? " full" : ""}`} title={message}>{expanded ? message : message.replace(/\s+/g, " ").trim()}</p>
                 </div>

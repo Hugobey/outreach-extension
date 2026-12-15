@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { htmlToText } from "../lib/google.ts";
 import { editorToStored, sanitizeMailHtml, storedToEditor } from "../lib/signature.ts";
 
 export type MailEditorHandle = {
@@ -23,6 +24,15 @@ function selectedHtml(): string {
   const box = document.createElement("div");
   box.append(selection.getRangeAt(0).cloneContents());
   return box.innerHTML;
+}
+
+/** Pasted text keeps the email's own font and color. Source formatting stays out. */
+function pasteAsMailText(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\r\n|\r|\n/g, "<br>");
 }
 
 export const MailEditor = forwardRef<MailEditorHandle, {
@@ -125,11 +135,27 @@ export const MailEditor = forwardRef<MailEditorHandle, {
         aria-label={label}
         onInput={() => onInput?.(read())}
         onBlur={() => onCommit?.(read())}
-        onPaste={(event) => {
-          const html = event.clipboardData.getData("text/html");
-          if (!html) return;
+        onCopy={(event) => {
+          if (mode !== "message") return;
+          const selection = document.getSelection();
+          const html = selectedHtml();
+          if (!selection || !html || !ref.current?.contains(selection.anchorNode)) return;
           event.preventDefault();
-          document.execCommand("insertHTML", false, sanitizeMailHtml(html));
+          event.clipboardData.setData("text/plain", selection.toString());
+          event.clipboardData.setData("text/html", sanitizeMailHtml(html));
+        }}
+        onPaste={(event) => {
+          if (mode === "signature") {
+            const html = event.clipboardData.getData("text/html");
+            if (!html) return;
+            event.preventDefault();
+            document.execCommand("insertHTML", false, sanitizeMailHtml(html));
+            onInput?.(read());
+            return;
+          }
+          event.preventDefault();
+          const text = event.clipboardData.getData("text/plain") || htmlToText(event.clipboardData.getData("text/html"));
+          document.execCommand("insertHTML", false, pasteAsMailText(text));
           onInput?.(read());
         }}
       />
