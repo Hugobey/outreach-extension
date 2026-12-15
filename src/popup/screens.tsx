@@ -463,7 +463,11 @@ export function ReviewScreen() {
           const expanded = expandedId === item.id;
           const message = htmlToText(item.body);
           const title = listTitle(item);
-          const person = contactName(item);
+          const company = (item.fields.company_name ?? "").trim();
+          const personName = item.fields.name_kind === "company"
+            ? ""
+            : item.fields.full_name || [item.fields.first_name, item.fields.last_name].filter(Boolean).join(" ");
+          const person = personName && personName !== title && personName !== company ? personName : "";
           const email = item.to || "No email";
           const mrr = mrrLabel(item.fields.estimated_mrr);
           const line = sheetLine(headerRow, item.rowIndex);
