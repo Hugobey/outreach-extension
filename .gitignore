@@ -2,3 +2,4 @@ node_modules
 dist
 oauth.local.json
 .DS_Store
+imported-templates.json
