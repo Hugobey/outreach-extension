@@ -809,7 +809,6 @@ export function SendScreen() {
   return (
     <section className="stack">
       <h1>Send approved mail</h1>
-      <SenderNameField />
       <div className="send-timer">
         <p className="send-timer-label">{timerLabel}</p>
         <p className="send-timer-clock" aria-label={formatDuration(timerMs)}>{formatClock(timerMs)}</p>
