@@ -342,3 +342,16 @@ export async function readGmailIdentity(token: string): Promise<GmailIdentity> {
     signatureHtml: chosen?.signature ?? "",
   };
 }
+
+/** Sets the name recipients see on mail sent from this account. */
+export async function updateSendAsName(token: string, email: string, displayName: string): Promise<string> {
+  const address = email.trim();
+  const name = displayName.trim();
+  if (!address || !name) return "";
+  const updated = await googleJson<{ displayName?: string }>(
+    token,
+    `https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs/${encodeURIComponent(address)}`,
+    { method: "PATCH", body: JSON.stringify({ displayName: name }) },
+  );
+  return (updated.displayName ?? "").trim();
+}

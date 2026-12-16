@@ -14,6 +14,22 @@ import { useOutreach } from "./store.tsx";
 import { inform } from "./toast.tsx";
 import { Field, formatClock, formatDuration, Primary, Quiet, TextButton } from "./ui.tsx";
 
+function SenderNameField() {
+  const { state, updateSettings, applySenderName } = useOutreach();
+  return (
+    <Field label="Name recipients see">
+      <input
+        aria-label="Name recipients see"
+        data-action="sender-name"
+        value={state.settings.senderName}
+        placeholder="Hugo B"
+        onChange={(event) => updateSettings({ senderName: event.target.value })}
+        onBlur={(event) => void applySenderName(event.target.value)}
+      />
+    </Field>
+  );
+}
+
 function confidence(mapping: Mapping): string {
   if (mapping.manual) return "Confirmed";
   if (mapping.ambiguous || mapping.confidence < 0.6) return "Check";
@@ -305,6 +321,7 @@ export function TemplateScreen() {
     <section className="stack">
       <h1>Template</h1>
       <p className="lede">Choose the message for this campaign.</p>
+      <SenderNameField />
       <div className="chips" role="listbox" aria-label="Templates">
         {state.templates.map((item) => (
           <button
@@ -334,9 +351,6 @@ export function TemplateScreen() {
           <input aria-label="Template name" value={draft.name} onChange={(event) => save({ name: event.target.value })} />
         </Field>
         {duplicateName && <p className="notice warn" role="status">Another template has this name. Results will count them together.</p>}
-        <Field label="Sender name">
-          <input value={state.settings.senderName} onChange={(event) => updateSettings({ senderName: event.target.value })} placeholder="Name recipients see" />
-        </Field>
         <Field label="Subject"><input ref={subjectRef} value={draft.subject} onChange={(event) => save({ subject: event.target.value })} /></Field>
         <div className="stack">
           <p className="label">Message</p>
@@ -666,6 +680,7 @@ export function ReviewScreen() {
               {!!openRow.warnings.length && <ul className="warning-list">{openRow.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
             </article>
             <article className="card stack email-card">
+              <SenderNameField />
               <div className="mail-meta">
                 <Field label="To"><input value={openRow.to} readOnly /></Field>
                 <Field label="Subject"><input value={subject} onChange={(event) => setSubject(event.target.value)} onBlur={saveEdits} /></Field>
@@ -794,6 +809,7 @@ export function SendScreen() {
   return (
     <section className="stack">
       <h1>Send approved mail</h1>
+      <SenderNameField />
       <div className="send-timer">
         <p className="send-timer-label">{timerLabel}</p>
         <p className="send-timer-clock" aria-label={formatDuration(timerMs)}>{formatClock(timerMs)}</p>
@@ -986,18 +1002,15 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const { state, updateSettings, addSuppression, removeSuppression } = useOutreach();
   const [email, setEmail] = useState("");
   useEffect(() => {
-    const who = state.account?.email || "the connected account";
-    inform(`This is the name on the From line for ${who}.`, "settings-from");
-  }, [state.account?.email]);
+    inform("The name below is what recipients see on the message.", "settings-from");
+  }, []);
   return (
     <aside className="drawer">
       <div className="review-head">
         <strong>Settings</strong>
         <TextButton onClick={onClose}>Close</TextButton>
       </div>
-      <Field label="Sender name">
-        <input value={state.settings.senderName} onChange={(event) => updateSettings({ senderName: event.target.value })} placeholder="Name recipients see" />
-      </Field>
+      <SenderNameField />
       <Field label="Seconds between sends">
         <input type="number" min={30} max={3600} value={state.settings.intervalSeconds} onChange={(event) => updateSettings({ intervalSeconds: Number(event.target.value) })} />
       </Field>

@@ -1,7 +1,7 @@
 import { extensionChrome, getAuthToken, removeCachedToken, type QueueCommand } from "../lib/auth.ts";
 import { prospectCellA1, SHEET_DATE_PATTERN, SHEET_STATUS_SENT, sheetDateSerial } from "../lib/campaign.ts";
 import { buildRawMessage, messageHeaderId } from "../lib/mime.ts";
-import { classifyGmailFailure, findSentMessage, formatDateCell, GoogleApiError, sendRaw, writeSheetCells } from "../lib/google.ts";
+import { classifyGmailFailure, findSentMessage, formatDateCell, GoogleApiError, sendRaw, updateSendAsName, writeSheetCells } from "../lib/google.ts";
 import { historyEntry, reduceQueue, type QueueEvent } from "../lib/queue.ts";
 import { templateLabel } from "../lib/style.ts";
 import { loadState, saveState } from "../lib/storage.ts";
@@ -9,6 +9,17 @@ import type { PersistedState, QueueSnapshot } from "../lib/types.ts";
 
 const ALARM = "mg-queue";
 let working = false;
+
+async function publishSenderName(token: string, email: string, name: string): Promise<void> {
+  const displayName = name.trim();
+  const address = email.trim();
+  if (!displayName || !address) return;
+  try {
+    await updateSendAsName(token, address, displayName);
+  } catch {
+    // The message still carries this name in From. A settings failure does not stop the send.
+  }
+}
 
 function view(state: PersistedState): QueueSnapshot {
   return { campaign: state.campaign, queue: state.queue, settings: state.settings, suppression: state.suppression };
@@ -143,6 +154,7 @@ async function dispatchOne(state: PersistedState): Promise<void> {
         return;
       }
     }
+    await publishSenderName(token, currentState.account?.email ?? "", currentState.settings.senderName);
     const sent = await sendRaw(
       token,
       buildRawMessage({
@@ -256,6 +268,7 @@ async function sendTest(message: { to: string; subject: string; body: string }):
   if (!message.subject.trim() && !message.body.trim()) return { ok: false, error: "The test has no message." };
   try {
     const token = await getAuthToken(false);
+    await publishSenderName(token, state.account.email, state.settings.senderName);
     const sent = await sendRaw(
       token,
       buildRawMessage({

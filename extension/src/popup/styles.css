@@ -408,6 +408,10 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
   padding: 8px;
 }
 
+.review-screen.open-detail .email-card > .field {
+  flex: none;
+}
+
 .review-screen.open-detail .field-message {
   flex: 1 1 auto;
   min-height: 0;

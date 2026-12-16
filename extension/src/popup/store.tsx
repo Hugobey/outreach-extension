@@ -9,6 +9,7 @@ import {
   listTabs,
   missingSheetRange,
   readGmailIdentity,
+  updateSendAsName,
   readGrid,
   readLiveGrid,
   replacementSheetTitle,
@@ -51,6 +52,7 @@ type StoreValue = {
   removeTemplate: (id: string) => void;
   importGmailSignature: () => Promise<void>;
   updateSettings: (patch: Partial<Settings>) => void;
+  applySenderName: (name: string) => Promise<void>;
   addRule: (rule: Rule) => void;
   toggleRule: (id: string) => void;
   deleteRule: (id: string) => void;
@@ -254,6 +256,7 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
   const stateRef = useRef<PersistedState | null>(null);
   const refreshRef = useRef<() => Promise<void>>(async () => {});
   const openedRef = useRef(false);
+  const appliedSender = useRef("");
   const pollingRef = useRef(false);
   const refreshEpoch = useRef(0);
   stateRef.current = state;
@@ -573,6 +576,26 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
       },
       updateSettings(patch) {
         update({ settings: cleanSettings({ ...state.settings, ...patch }) });
+      },
+      async applySenderName(name) {
+        const current = stateRef.current;
+        if (!current) return;
+        const senderName = usableSenderName(name);
+        update({ settings: cleanSettings({ ...current.settings, senderName }) });
+        const email = current.account?.email ?? "";
+        if (!senderName || !email || appliedSender.current === senderName) return;
+        try {
+          const token = await getAuthToken(false);
+          const applied = await updateSendAsName(token, email, senderName);
+          if (applied && applied !== senderName) {
+            setNotice({ tone: "warn", text: `Gmail still shows “${applied}” on messages from this account.` });
+            return;
+          }
+          appliedSender.current = senderName;
+          inform(`Recipients see ${senderName} on messages from this account.`, "sender-name");
+        } catch (error) {
+          setNotice({ tone: "error", text: explainGoogle(error) });
+        }
       },
       addRule(rule) {
         const locked = state.rules.filter((item) => item.locked);
