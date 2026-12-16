@@ -1,4 +1,5 @@
 import "./install-chrome.ts";
+import "sonner/dist/styles.css";
 import "../../extension/src/popup/styles.css";
 import "./theme.css";
 import { StrictMode } from "react";

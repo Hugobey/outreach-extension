@@ -11,6 +11,7 @@ import { templateRate, templateReport } from "../lib/template-stats.ts";
 import { FIELD_LABELS, type Mapping, type MappingField, type PreparedProspect } from "../lib/types.ts";
 import { MailEditor, type MailEditorHandle } from "./mail-editor.tsx";
 import { useOutreach } from "./store.tsx";
+import { inform } from "./toast.tsx";
 import { Field, formatClock, formatDuration, Primary, Quiet, TextButton } from "./ui.tsx";
 
 function confidence(mapping: Mapping): string {
@@ -34,6 +35,12 @@ export function ConnectScreen() {
   const clientProblem = installed ? clientIdProblem(web ? webClientId.trim() : oauthClientId()) : "";
   const extensionId = web ? "" : extensionChrome()?.runtime?.id ?? "";
   const origin = web ? window.location.origin : "";
+  useEffect(() => {
+    if (!installed) inform("This preview keeps sample data in the browser. Install the extension to connect Google.", "preview-local");
+    if (!web) return;
+    inform(`Google must allow ${origin} on a Web application client.`, "web-origin");
+    inform("Keep this tab open while the queue is sending.", "web-tab");
+  }, [installed, web, origin]);
   return (
     <section className="stack">
       <h1>Review every email before it leaves.</h1>
@@ -62,12 +69,10 @@ export function ConnectScreen() {
         {state.account && <Quiet data-action="log-out" onClick={() => void disconnect()}>Log out</Quiet>}
       </div>
       <Quiet data-action="sample-awkward" onClick={() => useSample("awkward")}>Try awkward column names</Quiet>
-      {!installed && <p className="lede">This preview keeps sample data in the browser. Install the extension to connect Google.</p>}
-      {web && <p className="lede">Google must allow <span className="mono">{origin}</span> on a Web application client. Keep this tab open while the queue is sending.</p>}
       {clientProblem && !(web && !webClientId.trim()) && <p className="notice error" role="alert">{clientProblem}</p>}
       {extensionId && <p className="lede">Extension id <span className="mono">{extensionId}</span>. The Google Cloud client must use this exact id.</p>}
-      <div className="card stack">
-        <p className="label">Permissions</p>
+      <details className="card stack">
+        <summary>Permissions</summary>
         <ul className="perms">
           <li>Read the spreadsheet you pick. A sent email sets Status to Sent, stores the date in First contacted, and writes the template name in Template.</li>
           <li>See spreadsheet names so you can choose one.</li>
@@ -75,7 +80,7 @@ export function ConnectScreen() {
           <li>Read that account’s Gmail signature so fonts and pictures can be copied onto the message. The inbox is not read.</li>
           <li>Ask Google Public DNS whether a domain exists. Only the domain is sent.</li>
         </ul>
-      </div>
+      </details>
       <details>
         <summary>Google Cloud setup</summary>
         {web ? (
@@ -102,6 +107,10 @@ export function ImportScreen() {
   const [files, setFiles] = useState<{ id: string; name: string }[]>([]);
   const [tabs, setTabs] = useState<{ spreadsheetId: string; title: string; tabs: { title: string; sheetId: number }[] } | null>(null);
 
+  useEffect(() => {
+    inform("Headers can sit in any order.", "import-headers");
+  }, []);
+
   const loadUrl = async () => {
     const parsed = parseSheetUrl(url.trim());
     if (!parsed) return;
@@ -117,7 +126,7 @@ export function ImportScreen() {
   return (
     <section className="stack">
       <h1>Import a spreadsheet</h1>
-      <p className="lede">Paste a Google Sheets link, or open a recent file. Headers can sit in any order.</p>
+      <p className="lede">Paste a Google Sheets link, or open a recent file.</p>
       <Field label="Sheet link">
         <input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" />
       </Field>
@@ -176,15 +185,20 @@ export function MapScreen() {
     await ensureTrackedColumns();
     go("template");
   };
+  useEffect(() => {
+    inform("Only a status of “to contact” or “to discuss” can be sent. After a send, that status becomes “Sent”, which writes the date in First contacted.", "map-rules");
+    const columns = [
+      status ? `Status column: ${status.column}.` : "Status is not mapped yet. Continue adds it.",
+      contacted ? `First contacted column: ${contacted.column}.` : "First contacted is not mapped yet. Continue adds it.",
+      templateColumn ? `Template column: ${templateColumn.column}. A send writes the template name there.` : "Template is not mapped yet. Continue adds it at the end of the sheet.",
+    ];
+    inform(columns.join(" "), "map-columns");
+  }, [status?.column, contacted?.column, templateColumn?.column]);
   return (
     <section className="stack">
       <h1>Map the columns</h1>
       <p className="lede">{state.sheet?.title} · {state.sheet?.sheetTitle} · {state.sheet?.rows.length ?? 0} leads</p>
       {state.sheet?.mode === "live" && <Quiet data-action="refresh-sheet" disabled={Boolean(busy)} onClick={() => void refreshFromSheet()}>{busy || "Update from sheet"}</Quiet>}
-      <p className="lede">Only a status of “to contact” or “to discuss” can be sent. After a send, that status becomes “Sent”, which is what puts the date in First contacted. The sheet keeps that column’s date format.</p>
-      {status ? <p className="lede">Status column: {status.column}.</p> : <p className="lede">Status is not mapped yet. Continue adds it.</p>}
-      {contacted ? <p className="lede">First contacted column: {contacted.column}.</p> : <p className="lede">First contacted is not mapped yet. Continue adds it.</p>}
-      {templateColumn ? <p className="lede">Template column: {templateColumn.column}. A send writes the template name there.</p> : <p className="lede">Template is not mapped yet. Continue adds it at the end of the sheet.</p>}
       {state.mappings.map((mapping) => (
         <article key={mapping.column} className="row-card stack">
           <div className="review-head">
@@ -229,6 +243,19 @@ export function TemplateScreen() {
   const [showSignature, setShowSignature] = useState(false);
   const [editing, setEditing] = useState(false);
   useEffect(() => setDraft(template), [template]);
+  useEffect(() => {
+    inform("Preparing again replaces review edits. A domain check sends only the domain to Google Public DNS.", "template-prepare");
+  }, []);
+  useEffect(() => {
+    if (!editing) return;
+    const from = state.account?.email || "the connected Google account";
+    inform("Point in the subject or the message, then insert a variable. A person starts “Hi Maya,”. A company starts “Hi Northstar Lab,”.", "template-variables");
+    inform(`Mail is sent from ${from}. In your own Gmail, messages you sent are labeled Moi.`, "template-from");
+  }, [editing, state.account?.email]);
+  useEffect(() => {
+    if (!showSignature) return;
+    inform("Import keeps the Gmail signature’s font and picture. You can paste one here too.", "template-signature");
+  }, [showSignature]);
   const mapped = new Set(state.mappings.map((item) => item.field));
   const variables = ["greeting", "first_name", "company_name", "app_name", "app_label", "sender_name"];
   for (const field of ["last_name", "industry"] as const) {
@@ -303,7 +330,6 @@ export function TemplateScreen() {
           </span>
           <span className="fold-action">{editing ? "Hide" : "Edit message"}</span>
         </summary>
-        <p className="lede">Point in the subject or the message, then insert a variable at the cursor. Style the message the same way you would in Gmail. The Contact column is either a person or a company. A person fills {"{{first_name}}"} and the note starts “Hi Maya,”. A company fills {"{{company_name}}"} and the note starts “Hi Northstar Lab,”.</p>
         <Field label="Template name">
           <input aria-label="Template name" value={draft.name} onChange={(event) => save({ name: event.target.value })} />
         </Field>
@@ -311,7 +337,6 @@ export function TemplateScreen() {
         <Field label="Sender name">
           <input value={state.settings.senderName} onChange={(event) => updateSettings({ senderName: event.target.value })} placeholder="Name recipients see" />
         </Field>
-        <p className="lede">Mail is sent from {state.account?.email || "the connected Google account"}. The sender name is the name on that From line. In your own Gmail, messages you sent are still labeled Moi.</p>
         <Field label="Subject"><input ref={subjectRef} value={draft.subject} onChange={(event) => save({ subject: event.target.value })} /></Field>
         <div className="stack">
           <p className="label">Message</p>
@@ -336,7 +361,6 @@ export function TemplateScreen() {
         </div>
         {showSignature && (
           <>
-            <p className="lede">Import keeps the Gmail signature’s font and picture. You can also paste it here or add a picture.</p>
             <Quiet data-action="import-signature" disabled={!installed || Boolean(busy)} onClick={() => void importGmailSignature()}>{busy || "Import Gmail signature"}</Quiet>
             <MailEditor
               ref={signatureRef}
@@ -350,7 +374,6 @@ export function TemplateScreen() {
         )}
       </div>
       <Primary data-action="prepare" disabled={Boolean(busy)} onClick={() => void prepare()}>{busy || "Prepare emails"}</Primary>
-      <p className="lede">Preparing again replaces review edits. A domain check sends only the domain to Google Public DNS.</p>
       <section className="danger-zone" aria-labelledby="template-danger">
         <h2 id="template-danger">Danger zone</h2>
         <p className="lede">{canDelete ? "Delete the selected template from this browser. Emails already prepared keep their text." : "Keep at least one template."}</p>
@@ -499,6 +522,14 @@ export function ReviewScreen() {
     const edits = item.id === prospect?.id ? { subject, body } : undefined;
     setMessage(setReview(item.id, include ? "approved" : "pending", edits));
   };
+  const reportBatch = (text: string) => {
+    if (text.startsWith("Approved ") || text.startsWith("Cleared ")) {
+      setMessage("");
+      inform(text, "review-batch");
+      return;
+    }
+    setMessage(text);
+  };
   const shownIds = contactRows.map((item) => item.id);
   const links = openRow
     ? [
@@ -530,8 +561,8 @@ export function ReviewScreen() {
         />
       </div>
       <div className="actions">
-        <Quiet data-action="mark-shown" onClick={() => setMessage(approveMany(shownIds))}>Mark shown to send</Quiet>
-        <Quiet data-action="clear-shown" onClick={() => setMessage(holdMany(shownIds))}>Clear shown</Quiet>
+        <Quiet data-action="mark-shown" onClick={() => reportBatch(approveMany(shownIds))}>Mark shown to send</Quiet>
+        <Quiet data-action="clear-shown" onClick={() => reportBatch(holdMany(shownIds))}>Clear shown</Quiet>
         {state.sheet?.mode === "live" && <Quiet data-action="refresh-sheet" disabled={Boolean(busy)} onClick={() => void refreshFromSheet()}>{busy || "Update from sheet"}</Quiet>}
       </div>
       <div className="review-list">
@@ -750,6 +781,16 @@ export function SendScreen() {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [working]);
+  useEffect(() => {
+    inform("Gmail accepting a message does not mean it reaches the inbox.", "send-inbox");
+    inform("Messages stay spaced out so this account does not burst.", "send-pace");
+    inform("This run is selected mail still inside today’s cap. In queue is lined up. Sent is what Gmail accepted. Failed is what Gmail did not accept.", "send-stats");
+  }, []);
+  useEffect(() => {
+    if (!testLead) return;
+    const who = testLead.fields.full_name || testLead.fields.company_name || testLead.to;
+    inform(`A test uses the message for ${who}. That lead stays unsent.`, "send-test-lead");
+  }, [testLead]);
   return (
     <section className="stack">
       <h1>Send approved mail</h1>
@@ -763,7 +804,7 @@ export function SendScreen() {
               ? "Nothing is selected for this run."
               : !runLive && timerMs === 0
                 ? "One message. It leaves as soon as the queue starts."
-                : `${pace} Gmail accepting a message does not mean it reaches the inbox.`}
+                : pace}
         </p>
       </div>
       {showWork && (
@@ -784,16 +825,16 @@ export function SendScreen() {
           </div>
           <p className="send-work-count">{progress.sent} of {progress.total} sent{progress.failed ? ` · ${progress.failed} failed` : ""}</p>
           {sending && <p className="meta">Sending to {sending.fields.full_name || sending.fields.company_name || sending.to} · {sending.to}</p>}
-          {wait && <p className="meta">Next message in {wait}. Messages stay spaced out so this account does not burst.</p>}
+          {wait && <p className="meta">Next message in {wait}.</p>}
           {state.queue.paused && <p className="meta">Resume to send the next message in the queue.</p>}
           {finished && <p className="meta">This run is complete. Sent mail is the count Gmail accepted.</p>}
         </div>
       )}
       <div className="stats" aria-label="Queue">
-        <div className="stat"><b>{plan.willSend}</b><span>This run</span><small>Selected, still inside today’s cap</small></div>
-        <div className="stat"><b>{inQueue}</b><span>In queue</span><small>Lined up, not sent yet</small></div>
-        <div className="stat"><b>{sent}</b><span>Sent</span><small>Gmail accepted</small></div>
-        <div className="stat"><b>{failed}</b><span>Failed</span><small>Gmail did not accept</small></div>
+        <div className="stat"><b>{plan.willSend}</b><span>This run</span></div>
+        <div className="stat"><b>{inQueue}</b><span>In queue</span></div>
+        <div className="stat"><b>{sent}</b><span>Sent</span></div>
+        <div className="stat"><b>{failed}</b><span>Failed</span></div>
       </div>
       <Field label="Daily cap">
         <input
@@ -805,7 +846,7 @@ export function SendScreen() {
           onChange={(event) => updateSettings({ dailyLimit: Number(event.target.value) })}
         />
       </Field>
-      <p className="lede">{plan.willSend} selected {plan.willSend === 1 ? "email is" : "emails are"} in this run. {inQueue === 0 ? "The queue fills when you start." : `${inQueue} ${inQueue === 1 ? "is" : "are"} lined up now.`}{plan.heldByLimit ? ` ${plan.heldByLimit} selected ${plan.heldByLimit === 1 ? "email waits" : "emails wait"} for a later day.` : ""}</p>
+      {plan.heldByLimit > 0 && <p className="lede">{plan.heldByLimit} selected {plan.heldByLimit === 1 ? "email waits" : "emails wait"} for a later day.</p>}
       <div className="card stack test-send">
         <p className="label">Send a test</p>
         <Field label="Email">
@@ -821,7 +862,7 @@ export function SendScreen() {
             }}
           />
         </Field>
-        <p className="lede">{testLead ? `Uses the message for ${testLead.fields.full_name || testLead.fields.company_name || testLead.to}. That lead stays unsent.` : "Select a lead on Review so the test has a message."}</p>
+        {!testLead && <p className="lede">Select a lead on Review so the test has a message.</p>}
         <Primary
           data-action="send-test"
           disabled={!testLead || !testTo.trim() || testBusy || state.queue.running || Boolean(busy)}
@@ -830,7 +871,11 @@ export function SendScreen() {
             setTestBusy(true);
             setTestNote(null);
             void sendTest(testTo, testLead.id).then((result) => {
-              setTestNote(result);
+              if (result.tone === "error") setTestNote(result);
+              else {
+                setTestNote(null);
+                inform(result.text, "send-test");
+              }
               setTestBusy(false);
             });
           }}
@@ -883,22 +928,34 @@ export function ResultsScreen() {
     [state.sheet, state.mappings],
   );
   const campaignTemplate = templateLabel(state.campaign?.templateName || state.templates.find((item) => item.id === state.campaign?.templateId)?.name || "");
+  useEffect(() => {
+    if (sample) inform("No sample message was delivered.", "sample-results");
+    if (state.campaign && campaignTemplate) inform(`This campaign uses ${campaignTemplate}.`, "campaign-template");
+    if (report.unrecorded) {
+      const count = report.unrecorded.contacted;
+      inform(`${count} contacted ${count === 1 ? "lead has" : "leads have"} no template recorded, so they stay out of the comparison.`, "template-unrecorded");
+    }
+    inform(
+      sample
+        ? "In queue has not been sent. Previewed is sample only. Failed was not accepted. Leads are in this campaign."
+        : "In queue has not been sent. Sent is what Gmail accepted. Failed was not accepted. Leads are in this campaign.",
+      "results-stats",
+    );
+  }, [sample, state.campaign, campaignTemplate, report.unrecorded]);
   return (
     <section className="stack">
       <h1>{sample ? "Preview results" : "Campaign results"}</h1>
-      {sample && <p className="lede">No sample message was delivered.</p>}
       <div className="stats" aria-label="Campaign">
-        <div className="stat"><b>{(state.campaign?.prospects ?? []).filter((item) => item.send === "queued" || item.send === "sending").length}</b><span>In queue</span><small>Not sent yet</small></div>
-        <div className="stat"><b>{counts.sent}</b><span>{sample ? "Previewed" : "Sent"}</span><small>{sample ? "Sample only" : "Gmail accepted"}</small></div>
-        <div className="stat"><b>{counts.failed}</b><span>Failed</span><small>Not accepted</small></div>
-        <div className="stat"><b>{counts.prepared}</b><span>Leads</span><small>In this campaign</small></div>
+        <div className="stat"><b>{(state.campaign?.prospects ?? []).filter((item) => item.send === "queued" || item.send === "sending").length}</b><span>In queue</span></div>
+        <div className="stat"><b>{counts.sent}</b><span>{sample ? "Previewed" : "Sent"}</span></div>
+        <div className="stat"><b>{counts.failed}</b><span>Failed</span></div>
+        <div className="stat"><b>{counts.prepared}</b><span>Leads</span></div>
       </div>
       {(counts.invalid > 0 || counts.unverified > 0 || counts.skipped > 0) && (
         <p className="lede">{counts.invalid} invalid, {counts.unverified} unverified, {counts.skipped} skipped.</p>
       )}
       <div className="card stack">
         <p className="label">Templates</p>
-        {state.campaign && <p className="lede">This campaign uses {campaignTemplate}.</p>}
         {report.templates.map((item) => (
           <div key={item.name} className="template-stat">
             <strong>{item.name}</strong>
@@ -906,7 +963,6 @@ export function ResultsScreen() {
           </div>
         ))}
         {!report.templates.length && <p className="lede">Comparison starts after a send writes the template name on the sheet.</p>}
-        {report.unrecorded && <p className="lede">{report.unrecorded.contacted} contacted {report.unrecorded.contacted === 1 ? "lead has" : "leads have"} no template recorded, so they stay out of the comparison.</p>}
       </div>
       {!!state.history.length && (
         <div className="card stack">
@@ -929,6 +985,10 @@ export function ResultsScreen() {
 export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const { state, updateSettings, addSuppression, removeSuppression } = useOutreach();
   const [email, setEmail] = useState("");
+  useEffect(() => {
+    const who = state.account?.email || "the connected account";
+    inform(`This is the name on the From line for ${who}.`, "settings-from");
+  }, [state.account?.email]);
   return (
     <aside className="drawer">
       <div className="review-head">
@@ -938,7 +998,6 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
       <Field label="Sender name">
         <input value={state.settings.senderName} onChange={(event) => updateSettings({ senderName: event.target.value })} placeholder="Name recipients see" />
       </Field>
-      <p className="lede">This is the name on the From line for {state.account?.email || "the connected account"}.</p>
       <Field label="Seconds between sends">
         <input type="number" min={30} max={3600} value={state.settings.intervalSeconds} onChange={(event) => updateSettings({ intervalSeconds: Number(event.target.value) })} />
       </Field>

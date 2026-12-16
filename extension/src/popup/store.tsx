@@ -23,6 +23,7 @@ import { LOCKED_RULES, templateLabel, withVariants } from "../lib/style.ts";
 import type { Campaign, Mapping, MappingField, PersistedState, PreparedProspect, QueueSnapshot, Rule, Settings, SheetBaseline, SheetChange, SheetData, StepId, Template } from "../lib/types.ts";
 import { sampleLookup, validateEmail } from "../lib/validate-email.ts";
 import { lookupDns } from "../lib/validate-email.ts";
+import { inform } from "./toast.tsx";
 
 type Notice = { tone: "info" | "warn" | "error"; text: string } | null;
 
@@ -381,7 +382,7 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
             settings: cleanSettings({ ...state.settings, senderName }),
             step: "import",
           });
-          setNotice({ tone: "info", text: email ? `Connected as ${email}. Mail leaves from this address.` : "Google account connected." });
+          inform(email ? `Connected as ${email}. Mail leaves from this address.` : "Google account connected.", "account");
         } catch (error) {
           fail(error);
         } finally {
@@ -397,10 +398,7 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
           step: "connect",
           queue: { ...current.queue, running: false, paused: false, currentId: "", nextSendAt: 0 },
         }));
-        setNotice({
-          tone: "info",
-          text: "Signed out. Connect again and choose the Helix Growth account in the Google window. Mail is sent as that account.",
-        });
+        inform("Signed out. Connect again and choose the Helix Growth account in the Google window. Mail is sent as that account.", "account");
       },
       useSample(kind) {
         const source = kind === "awkward" ? AWKWARD_SAMPLE : STANDARD_SAMPLE;
@@ -412,10 +410,7 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
           ? state.suppression
           : [...state.suppression, { email: SAMPLE_OPT_OUT, reason: "Sample opt-out", addedAt: new Date().toISOString().slice(0, 10) }];
         update({ sheet: tracked.sheet, mappings: tracked.mappings, suppression, step: "map", campaign: null, sheetChanges: [] });
-        setNotice({
-          tone: "info",
-          text: saved ? `Applied your saved mapping “${saved.name}”.` : "Sample prospects loaded. Nothing is fetched from Google.",
-        });
+        inform(saved ? `Applied your saved mapping “${saved.name}”.` : "Sample prospects loaded. Nothing is fetched from Google.", "sample");
       },
       async recentSheets() {
         const token = await getAuthToken(false);
@@ -467,12 +462,11 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
           }
           update({ sheet, mappings: nextMappings, step: "map", campaign: null, sheetChanges: adopted.changes, sheetBaseline: baseline });
           const cap = table.rows.length >= 1000 ? " Stopped at 1,000 prospects." : "";
-          setNotice({
-            tone: adopted.changes.length || columnNote.startsWith(" Could not") ? "warn" : "info",
-            text: adopted.changes.length
-              ? "The sheet changed. Confirm the mapping before the next send."
-              : `${!sameDoc && saved ? `Applied your saved mapping “${saved.name}”.` : `Imported ${table.rows.length} prospects.`}${cap}${columnNote}`,
-          });
+          const imported = adopted.changes.length
+            ? "The sheet changed. Confirm the mapping before the next send."
+            : `${!sameDoc && saved ? `Applied your saved mapping “${saved.name}”.` : `Imported ${table.rows.length} prospects.`}${cap}${columnNote}`;
+          if (adopted.changes.length || columnNote.startsWith(" Could not")) setNotice({ tone: "warn", text: imported });
+          else inform(imported, "sheet-import");
         } catch (error) {
           fail(error);
         } finally {
@@ -498,7 +492,7 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
           sheetBaseline: captureBaseline(current.sheet, current.mappings),
           sheetChanges: [],
         });
-        setNotice({ tone: "info", text: "Mapping confirmed. Sends keep using these columns." });
+        inform("Mapping confirmed. Sends keep using these columns.", "mapping");
       },
       async ensureTrackedColumns() {
         const current = stateRef.current;
@@ -528,7 +522,7 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
         };
         const savedMappings = [preset, ...state.savedMappings.filter((item) => findSavedMapping([item], state.sheet?.headers ?? []) === null)];
         update({ savedMappings });
-        setNotice({ tone: "info", text: "Mapping saved for sheets with these headers." });
+        inform("Mapping saved for sheets with these headers.", "mapping-saved");
       },
       chooseTemplate(id) {
         update({ templateId: id });
@@ -565,12 +559,12 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
           const recognized = usableSenderName(identity.displayName);
           const senderName = current.settings.senderName.trim() || recognized;
           update({ settings: cleanSettings({ ...current.settings, signatureHtml, senderName }) });
-          setNotice({
-            tone: signatureHtml ? "info" : "warn",
-            text: signatureHtml
+          inform(
+            signatureHtml
               ? "Signature imported from Gmail. Fonts and pictures stay on the message."
               : "This Gmail account has no signature yet. Add one in Gmail settings, then import again.",
-          });
+            "signature",
+          );
         } catch (error) {
           setNotice({ tone: "error", text: explainGoogle(error) });
         } finally {

@@ -366,6 +366,10 @@ textarea:focus,
   letter-spacing: -0.04em;
 }
 
+[data-sonner-toaster] [data-sonner-toast][data-styled='true'] {
+  box-shadow: 0 16px 40px rgba(48, 28, 10, 0.16);
+}
+
 .notice { animation: row-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) both; }
 
 a { text-underline-offset: 3px; }
