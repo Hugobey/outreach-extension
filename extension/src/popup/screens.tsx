@@ -5,7 +5,7 @@ import { htmlToText, parseSheetUrl, sheetLine } from "../lib/google.ts";
 import { appStoreTrackerLink, dateGate, describeSheetChanges, emailGate, isToContact } from "../lib/mapping.ts";
 import { shortAppTitle } from "../lib/names.ts";
 import { batchProgress, hasOptOut, planSend, remainingRunMs, summarize } from "../lib/queue.ts";
-import { sanitizeMailHtml } from "../lib/signature.ts";
+import { sanitizeMailHtml, usableSenderName } from "../lib/signature.ts";
 import { STEPS, templateLabel } from "../lib/style.ts";
 import { templateRate, templateReport } from "../lib/template-stats.ts";
 import { FIELD_LABELS, type Mapping, type MappingField, type PreparedProspect } from "../lib/types.ts";
@@ -15,16 +15,28 @@ import { inform } from "./toast.tsx";
 import { Field, formatClock, formatDuration, Primary, Quiet, TextButton } from "./ui.tsx";
 
 function SenderNameField() {
-  const { state, updateSettings, applySenderName } = useOutreach();
+  const { state, applySenderName } = useOutreach();
+  const [draft, setDraft] = useState(state.settings.senderName);
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!focused.current) setDraft(state.settings.senderName);
+  }, [state.settings.senderName]);
   return (
     <Field label="Name recipients see">
       <input
         aria-label="Name recipients see"
         data-action="sender-name"
-        value={state.settings.senderName}
+        value={draft}
         placeholder="Hugo B"
-        onChange={(event) => updateSettings({ senderName: event.target.value })}
-        onBlur={(event) => void applySenderName(event.target.value)}
+        onFocus={() => {
+          focused.current = true;
+        }}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={(event) => {
+          focused.current = false;
+          setDraft(usableSenderName(event.target.value));
+          void applySenderName(event.target.value);
+        }}
       />
     </Field>
   );
