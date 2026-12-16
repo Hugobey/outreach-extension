@@ -1,4 +1,5 @@
 import { WEB_CLIENT_STORAGE_KEY, WEB_RUNTIME_ID } from "../../extension/src/lib/auth.ts";
+import { usableClientId } from "../../extension/src/lib/oauth-client.ts";
 
 const TOKEN_KEY = "mg-outreach-web-session";
 const SCOPES = [
@@ -60,7 +61,7 @@ function readSession(): Session | null {
 }
 
 function clientId(): string {
-  return localStorage.getItem(WEB_CLIENT_STORAGE_KEY)?.trim() ?? "";
+  return usableClientId(localStorage.getItem(WEB_CLIENT_STORAGE_KEY) ?? "");
 }
 
 let gis: Promise<void> | null = null;

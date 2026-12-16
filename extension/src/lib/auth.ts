@@ -1,3 +1,5 @@
+import { usableClientId } from "./oauth-client.ts";
+
 export type QueueCommand =
   | { type: "queue:start" | "queue:pause" | "queue:resume" | "queue:stop" | "queue:retry" }
   | { type: "queue:resolve"; id: string }
@@ -54,10 +56,17 @@ export function oauthClientId(): string {
 }
 
 export function clientIdProblem(clientId: string): string {
-  if (!clientId || clientId.includes("REPLACE_WITH")) {
-    if (isWebApp()) {
+  if (isWebApp()) {
+    const trimmed = clientId.trim();
+    if (!trimmed || trimmed.includes("REPLACE_WITH")) {
       return "Paste a Google OAuth client id of type Web application. Add this site under Authorized JavaScript origins, then connect again.";
     }
+    if (!usableClientId(trimmed)) {
+      return "That is not a client id. Paste the Client ID, one line ending in .apps.googleusercontent.com. An API key starts with AIza. A client secret starts with GOCSPX-.";
+    }
+    return "";
+  }
+  if (!clientId || clientId.includes("REPLACE_WITH")) {
     return "Google never opens because this build still has the placeholder OAuth client. Paste the Chrome extension client id into oauth.local.json, run npm run build, and reload the extension. An id typed only into dist/manifest.json is wiped on the next build.";
   }
   return "";
@@ -68,13 +77,16 @@ export function explainAuthError(message: string): string {
     const origin = globalThis.location?.origin || "this page";
     return `Google refused ${origin}. On a Web application client, add that exact address under Authorized JavaScript origins. No path and no trailing slash. A Chrome extension client cannot be used here.`;
   }
-  if (/bad client id/i.test(message)) {
+  if (/bad client id|invalid_client/i.test(message)) {
     if (isWebApp()) {
-      return "Google rejected this OAuth client. Use a Web application client, add this site under Authorized JavaScript origins, and paste that client id.";
+      return "Google does not recognize this client id (401 invalid_client). Paste the Client ID from a Web application client in project 1032491132358. It starts with 1032491132358- and ends once in .apps.googleusercontent.com. In that project, set the app name and your support email under Google Auth Platform, then Branding.";
     }
     return "Google rejected this OAuth client. The Cloud client must be type Chrome extension, and its application id must match the id on chrome://extensions. Then rebuild and reload.";
   }
   if (/did not approve|canceled|cancelled|closed the/i.test(message)) {
+    if (isWebApp()) {
+      return "The Google window closed before access was granted. If it said 401 invalid_client, the value in Google client id is not a live Web application client. Paste the Client ID from project 1032491132358, not the secret and not an API key.";
+    }
     return "The Google window closed before access was granted. Click Connect Gmail again. If you did not see a window, check behind this browser and on other desktops.";
   }
   if (/not signed in|sign in/i.test(message)) {
