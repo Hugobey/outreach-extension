@@ -211,6 +211,12 @@ export function MapScreen() {
   );
 }
 
+function messagePreview(body: string): string {
+  const text = htmlToText(body).replace(/\s+/g, " ").trim();
+  if (text.length <= 160) return text;
+  return `${text.slice(0, 157).trimEnd()}…`;
+}
+
 export function TemplateScreen() {
   const { state, chooseTemplate, updateTemplate, addTemplate, removeTemplate, updateSettings, prepare, busy, installed, importGmailSignature } = useOutreach();
   const template = state.templates.find((item) => item.id === state.templateId) ?? state.templates[0];
@@ -218,7 +224,10 @@ export function TemplateScreen() {
   const subjectRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<MailEditorHandle>(null);
   const signatureRef = useRef<MailEditorHandle>(null);
+  const deleteRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const [showSignature, setShowSignature] = useState(false);
+  const [editing, setEditing] = useState(false);
   useEffect(() => setDraft(template), [template]);
   const mapped = new Set(state.mappings.map((item) => item.field));
   const variables = ["greeting", "first_name", "company_name", "app_name", "app_label", "sender_name"];
@@ -234,6 +243,18 @@ export function TemplateScreen() {
     updateTemplate(next);
   };
   const duplicateName = state.templates.some((item) => item.id !== draft.id && item.name.trim().toLowerCase() === draft.name.trim().toLowerCase());
+  const templateName = draft.name.trim() || "Untitled";
+  const preview = messagePreview(draft.body);
+  const canDelete = state.templates.length > 1;
+
+  const askDelete = () => {
+    if (!canDelete) return;
+    dialogRef.current?.showModal();
+  };
+  const confirmDelete = () => {
+    removeTemplate(template.id);
+    dialogRef.current?.close();
+  };
 
   const insertToken = (token: string) => {
     const snippet = `{{${token}}}`;
@@ -256,7 +277,7 @@ export function TemplateScreen() {
   return (
     <section className="stack">
       <h1>Template</h1>
-      <p className="lede">Choose the message for this campaign. Point in the subject or the message, then insert a variable at the cursor. Style the message the same way you would in Gmail. The Contact column is either a person or a company. A person fills {"{{first_name}}"} and the note starts “Hi Maya,”. A company fills {"{{company_name}}"} and the note starts “Hi Northstar Lab,”.</p>
+      <p className="lede">Choose the message for this campaign.</p>
       <div className="chips" role="listbox" aria-label="Templates">
         {state.templates.map((item) => (
           <button
@@ -272,34 +293,42 @@ export function TemplateScreen() {
           >{item.name.trim() || "Untitled"}</button>
         ))}
       </div>
-      <div className="actions">
-        <Quiet data-action="add-template" onClick={addTemplate}>New template</Quiet>
-        <Quiet data-action="delete-template" disabled={state.templates.length < 2} onClick={() => removeTemplate(template.id)}>Delete</Quiet>
-      </div>
-      <Field label="Template name">
-        <input aria-label="Template name" value={draft.name} onChange={(event) => save({ name: event.target.value })} />
-      </Field>
-      {duplicateName && <p className="notice warn" role="status">Another template has this name. Results will count them together.</p>}
-      <Field label="Sender name">
-        <input value={state.settings.senderName} onChange={(event) => updateSettings({ senderName: event.target.value })} placeholder="Name recipients see" />
-      </Field>
-      <p className="lede">Mail is sent from {state.account?.email || "the connected Google account"}. The sender name is the name on that From line. In your own Gmail, messages you sent are still labeled Moi.</p>
-      <Field label="Subject"><input ref={subjectRef} value={draft.subject} onChange={(event) => save({ subject: event.target.value })} /></Field>
-      <div className="stack">
-        <p className="label">Message</p>
-        <MailEditor key={template.id} ref={bodyRef} label="Message" value={draft.body} onInput={(body) => save({ body })} onCommit={(body) => save({ body })} />
-      </div>
-      <div className="chips">
-        {variables.map((token) => (
-          <button
-            key={token}
-            type="button"
-            className="chip"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => insertToken(token)}
-          >{`{{${token}}}`}</button>
-        ))}
-      </div>
+      <Quiet data-action="add-template" onClick={() => { addTemplate(); setEditing(true); }}>New template</Quiet>
+      <details className="fold card stack" open={editing} onToggle={(event) => setEditing(event.currentTarget.open)}>
+        <summary>
+          <span className="fold-copy">
+            <span className="label">{editing ? "Message editor" : templateName}</span>
+            {!editing && <span className="lede">{draft.subject || "No subject"}</span>}
+            {!editing && preview && <span className="lede fold-preview">{preview}</span>}
+          </span>
+          <span className="fold-action">{editing ? "Hide" : "Edit message"}</span>
+        </summary>
+        <p className="lede">Point in the subject or the message, then insert a variable at the cursor. Style the message the same way you would in Gmail. The Contact column is either a person or a company. A person fills {"{{first_name}}"} and the note starts “Hi Maya,”. A company fills {"{{company_name}}"} and the note starts “Hi Northstar Lab,”.</p>
+        <Field label="Template name">
+          <input aria-label="Template name" value={draft.name} onChange={(event) => save({ name: event.target.value })} />
+        </Field>
+        {duplicateName && <p className="notice warn" role="status">Another template has this name. Results will count them together.</p>}
+        <Field label="Sender name">
+          <input value={state.settings.senderName} onChange={(event) => updateSettings({ senderName: event.target.value })} placeholder="Name recipients see" />
+        </Field>
+        <p className="lede">Mail is sent from {state.account?.email || "the connected Google account"}. The sender name is the name on that From line. In your own Gmail, messages you sent are still labeled Moi.</p>
+        <Field label="Subject"><input ref={subjectRef} value={draft.subject} onChange={(event) => save({ subject: event.target.value })} /></Field>
+        <div className="stack">
+          <p className="label">Message</p>
+          <MailEditor key={template.id} ref={bodyRef} label="Message" value={draft.body} onInput={(body) => save({ body })} onCommit={(body) => save({ body })} />
+        </div>
+        <div className="chips">
+          {variables.map((token) => (
+            <button
+              key={token}
+              type="button"
+              className="chip"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => insertToken(token)}
+            >{`{{${token}}}`}</button>
+          ))}
+        </div>
+      </details>
       <div className="card stack">
         <div className="signature-fold">
           <p className="label">Signature</p>
@@ -322,6 +351,27 @@ export function TemplateScreen() {
       </div>
       <Primary data-action="prepare" disabled={Boolean(busy)} onClick={() => void prepare()}>{busy || "Prepare emails"}</Primary>
       <p className="lede">Preparing again replaces review edits. A domain check sends only the domain to Google Public DNS.</p>
+      <section className="danger-zone" aria-labelledby="template-danger">
+        <h2 id="template-danger">Danger zone</h2>
+        <p className="lede">{canDelete ? "Delete the selected template from this browser. Emails already prepared keep their text." : "Keep at least one template."}</p>
+        <button ref={deleteRef} type="button" className="danger" data-action="delete-template" disabled={!canDelete} onClick={askDelete}>Delete template</button>
+      </section>
+      <dialog
+        ref={dialogRef}
+        className="confirm"
+        aria-labelledby="delete-template-title"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) event.currentTarget.close();
+        }}
+        onClose={() => deleteRef.current?.focus()}
+      >
+        <h2 id="delete-template-title">Delete {templateName}?</h2>
+        <p className="lede">{templateName} is removed from this browser. Emails already prepared keep their text. This cannot be undone.</p>
+        <div className="actions">
+          <Quiet onClick={() => dialogRef.current?.close()}>Cancel</Quiet>
+          <button type="button" className="danger" data-action="confirm-delete-template" onClick={confirmDelete}>Delete template</button>
+        </div>
+      </dialog>
     </section>
   );
 }

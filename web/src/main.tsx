@@ -6,7 +6,6 @@ import { createRoot } from "react-dom/client";
 import { setStepFrame } from "../../extension/src/popup/step-frame.tsx";
 import { App } from "../../extension/src/popup/App.tsx";
 import { OutreachProvider } from "../../extension/src/popup/store.tsx";
-import { DeskLight } from "./desk-light.tsx";
 import { importExtensionTemplates } from "./import-templates.ts";
 import { StepMotion } from "./step-motion.tsx";
 
@@ -22,7 +21,6 @@ if (!flag.__mgOutreachQueue) {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <DeskLight />
     <OutreachProvider>
       <App />
     </OutreachProvider>

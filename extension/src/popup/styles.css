@@ -486,6 +486,79 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 .mail-editor img,
 .signature-preview img { max-width: 100%; height: auto; }
 
+.fold > summary {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.fold > summary::-webkit-details-marker { display: none; }
+
+.fold-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fold-copy .lede { margin: 0; }
+
+.fold-preview {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.fold-action {
+  flex: none;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.danger-zone {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+}
+
+.danger-zone h2 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.danger-zone .danger,
+.confirm .danger {
+  justify-self: start;
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+}
+
+.confirm {
+  width: min(420px, calc(100vw - 32px));
+  margin: auto;
+  padding: 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--raise);
+  color: var(--text);
+}
+
+.confirm::backdrop {
+  background: rgba(8, 7, 6, 0.55);
+}
+
+.confirm h2 {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
 .signature-fold {
   display: flex;
   flex-wrap: wrap;
