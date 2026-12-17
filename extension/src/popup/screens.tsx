@@ -1017,15 +1017,26 @@ export function ResultsScreen() {
 
 export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const { state, updateSettings, addSuppression, removeSuppression } = useOutreach();
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const [email, setEmail] = useState("");
   useEffect(() => {
+    dialogRef.current?.showModal();
     inform("The name below is what recipients see on the message.", "settings-from");
   }, []);
+  const close = () => dialogRef.current?.close();
   return (
-    <aside className="drawer">
+    <dialog
+      ref={dialogRef}
+      className="settings-modal"
+      aria-labelledby="settings-title"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) close();
+      }}
+      onClose={onClose}
+    >
       <div className="review-head">
-        <strong>Settings</strong>
-        <TextButton onClick={onClose}>Close</TextButton>
+        <strong id="settings-title">Settings</strong>
+        <Quiet data-action="close-settings" onClick={close}>Close</Quiet>
       </div>
       <SenderNameField />
       <Field label="Seconds between sends">
@@ -1053,7 +1064,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
           <TextButton onClick={() => removeSuppression(entry.email)}>Remove</TextButton>
         </div>
       ))}
-    </aside>
+    </dialog>
   );
 }
 

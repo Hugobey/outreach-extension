@@ -179,6 +179,12 @@ a { color: var(--ice); }
 
 .icon-button:hover, .quiet:hover, .text-button:hover { background: rgba(243, 240, 232, 0.04); }
 
+.icon-button.on {
+  background: var(--text);
+  color: var(--bg);
+  border-color: var(--text);
+}
+
 .primary, .quiet, .danger, .text-button {
   min-height: 36px;
   padding: 0 12px;
@@ -1150,6 +1156,28 @@ summary { cursor: pointer; color: var(--text); }
   background: var(--raise);
   border-top: 1px solid var(--line-strong);
 }
+
+.settings-modal[open] {
+  display: grid;
+}
+
+.settings-modal {
+  gap: 10px;
+  width: min(440px, calc(100% - 24px));
+  max-height: min(80vh, 640px);
+  margin: auto;
+  padding: 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--raise);
+  color: var(--text);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.settings-modal::backdrop { background: rgba(8, 7, 6, 0.55); }
+
+.settings-modal .review-head { position: sticky; top: 0; background: var(--raise); }
 
 .sheet-list { display: grid; gap: 6px; max-height: 240px; overflow: auto; }
 
