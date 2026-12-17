@@ -410,14 +410,54 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 .review-controls {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
   min-width: 0;
 }
 
-.review-controls .dock-filters { flex: 1 1 160px; }
+.status-fold {
+  flex: 1 1 180px;
+  min-width: 0;
+}
 
-.review-controls .actions { flex: 1 1 auto; }
+.status-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  list-style: none;
+}
+
+.status-fold > summary::-webkit-details-marker { display: none; }
+
+.status-fold-label,
+.status-fold-action {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.status-fold > summary .chip {
+  display: inline-flex;
+  align-items: center;
+}
+
+.status-fold > summary .chip.on {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.status-fold:not([open]) > .dock-filters { display: none; }
+
+.status-fold[open] .dock-filters { display: flex; margin-top: 8px; }
+
+.review-controls .actions {
+  flex: 0 1 auto;
+  margin-inline-start: auto;
+}
 
 .review-screen.open-detail {
   height: 100%;

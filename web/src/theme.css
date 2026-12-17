@@ -83,18 +83,12 @@ body {
   background: transparent;
 }
 
-.web-shell .rail-meta {
-  justify-content: center;
-  gap: 12px;
-  width: auto;
-}
-
 .web-shell .track { display: none; }
 
 .web-shell .step-list {
   width: 100%;
   justify-content: safe center;
-  margin-top: 8px;
+  margin-top: 0;
 }
 
 .web-shell .stage > .notice,
@@ -129,9 +123,17 @@ body {
 .web-shell .review-search input { height: 44px; }
 
 .web-shell .review-controls {
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 8px 12px;
+  gap: 12px 20px;
+}
+
+.web-shell .status-fold > summary { min-height: 44px; }
+
+.web-shell .status-fold > summary .chip.on {
+  background: #141210;
+  color: #fffdfb;
+  border-color: #141210;
 }
 
 .web-shell .review-controls .actions {
@@ -579,8 +581,7 @@ a { text-underline-offset: 3px; }
   }
 
   .web-shell[data-step="review"]:has(.open-detail) .review-column > .review-toolbar,
-  .web-shell[data-step="review"]:has(.open-detail) .review-controls,
-  .web-shell[data-step="review"]:has(.open-detail) .dock-filters {
+  .web-shell[data-step="review"]:has(.open-detail) .review-controls {
     display: flex;
   }
 

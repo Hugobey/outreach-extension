@@ -51,10 +51,6 @@ export function App() {
         </div>
       </header>
       <nav className="rail" aria-label="Workflow">
-        <div className="rail-meta">
-          <span>Step {index + 1} of {STEP_ORDER.length}</span>
-          <span>{STEP_ORDER[index]?.label}</span>
-        </div>
         <div className="track" aria-hidden="true"><span style={{ width: `${((index + 1) / STEP_ORDER.length) * 100}%` }} /></div>
         <ol className="step-list">
           {STEP_ORDER.map((step, stepIndex) => (

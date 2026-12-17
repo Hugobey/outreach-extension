@@ -508,6 +508,7 @@ export function ReviewScreen() {
   const [showSignature, setShowSignature] = useState(false);
   const [query, setQuery] = useState("");
   const [expandedId, setExpandedId] = useState("");
+  const [statusesOpen, setStatusesOpen] = useState(false);
   const statuses = useMemo(() => {
     const counts = new Map<string, number>();
     for (const item of prospects) counts.set(sheetStatus(item), (counts.get(sheetStatus(item)) ?? 0) + 1);
@@ -515,6 +516,8 @@ export function ReviewScreen() {
   }, [prospects]);
   const savedFilter = state.settings.reviewFilter || "all";
   const statusFilter = savedFilter === "all" || statuses.some(([label]) => label === savedFilter) ? savedFilter : "all";
+  const statusCount = statusFilter === "all" ? prospects.length : statuses.find(([label]) => label === statusFilter)?.[1] ?? 0;
+  const statusName = statusFilter === "all" ? "All" : statusFilter;
   const visible = prospects.filter((item) => (statusFilter === "all" || sheetStatus(item) === statusFilter) && matchesReviewQuery(item, query));
   const contactRows = visible.filter((item) => isToContact(item.fields.status));
   const openRow = prospects.find((item) => item.id === openId);
@@ -654,15 +657,22 @@ export function ReviewScreen() {
           />
         </div>
         <div className="review-controls">
-          <div className="chips dock-filters" role="group" aria-label="Filter by status">
-            <button type="button" className={statusFilter === "all" ? "chip on" : "chip"} onClick={() => updateSettings({ reviewFilter: "all" })}>All {prospects.length}</button>
-            {statuses.map(([label, count]) => (
-              <button key={label} type="button" className={statusFilter === label ? "chip on" : "chip"} onClick={() => updateSettings({ reviewFilter: label })}>
-                {label} {count}
-              </button>
-            ))}
-          </div>
-          <div className="actions">
+          <details className="status-fold" open={statusesOpen} onToggle={(event) => setStatusesOpen(event.currentTarget.open)}>
+            <summary>
+              <span className="status-fold-label">Status</span>
+              <span className="chip on">{statusName} {statusCount}</span>
+              <span className="status-fold-action">{statusesOpen ? "Hide" : "Change"}</span>
+            </summary>
+            <div className="chips dock-filters" role="group" aria-label="Filter by status">
+              <button type="button" className={statusFilter === "all" ? "chip on" : "chip"} onClick={() => { updateSettings({ reviewFilter: "all" }); setStatusesOpen(false); }}>All {prospects.length}</button>
+              {statuses.map(([label, count]) => (
+                <button key={label} type="button" className={statusFilter === label ? "chip on" : "chip"} onClick={() => { updateSettings({ reviewFilter: label }); setStatusesOpen(false); }}>
+                  {label} {count}
+                </button>
+              ))}
+            </div>
+          </details>
+          <div className="actions review-batch">
             <Quiet data-action="mark-shown" onClick={() => reportBatch(approveMany(shownIds))}>Mark shown to send</Quiet>
             <Quiet data-action="clear-shown" onClick={() => reportBatch(holdMany(shownIds))}>Clear shown</Quiet>
             {state.sheet?.mode === "live" && <Quiet data-action="refresh-sheet" disabled={Boolean(busy)} onClick={() => void refreshFromSheet()}>{busy || "Update from sheet"}</Quiet>}
