@@ -567,6 +567,7 @@ export function OutreachProvider({ children }: { children: ReactNode }) {
               ? "Signature imported from Gmail. Fonts and pictures stay on the message."
               : "This Gmail account has no signature yet. Add one in Gmail settings, then import again.",
             "signature",
+            signatureHtml ? "info" : "warn",
           );
         } catch (error) {
           setNotice({ tone: "error", text: explainGoogle(error) });

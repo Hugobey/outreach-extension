@@ -66,7 +66,7 @@ export function ConnectScreen() {
   useEffect(() => {
     if (!installed) inform("This preview keeps sample data in the browser. Install the extension to connect Google.", "preview-local");
     if (!web) return;
-    inform(`Google must allow ${origin} on a Web application client.`, "web-origin");
+    inform(`Google must allow ${origin} on a Web application client.`, "web-origin", "warn");
     inform("Keep this tab open while the queue is sending.", "web-tab");
   }, [installed, web, origin]);
   return (
@@ -272,7 +272,7 @@ export function TemplateScreen() {
   const [editing, setEditing] = useState(false);
   useEffect(() => setDraft(template), [template]);
   useEffect(() => {
-    inform("Preparing again replaces review edits. A domain check sends only the domain to Google Public DNS.", "template-prepare");
+    inform("Preparing again replaces review edits. A domain check sends only the domain to Google Public DNS.", "template-prepare", "warn");
   }, []);
   useEffect(() => {
     if (!editing) return;
@@ -807,7 +807,7 @@ export function SendScreen() {
     return () => window.clearInterval(timer);
   }, [working]);
   useEffect(() => {
-    inform("Gmail accepting a message does not mean it reaches the inbox.", "send-inbox");
+    inform("Gmail accepting a message does not mean it reaches the inbox.", "send-inbox", "warn");
     inform("Messages stay spaced out so this account does not burst.", "send-pace");
     inform("This run is selected mail still inside today’s cap. In queue is lined up. Sent is what Gmail accepted. Failed is what Gmail did not accept.", "send-stats");
   }, []);
@@ -896,11 +896,9 @@ export function SendScreen() {
             setTestBusy(true);
             setTestNote(null);
             void sendTest(testTo, testLead.id).then((result) => {
-              if (result.tone === "error") setTestNote(result);
-              else {
-                setTestNote(null);
-                inform(result.text, "send-test");
-              }
+              const tone = result.tone === "error" ? "error" : result.tone === "warn" ? "warn" : "info";
+              inform(result.text, "send-test", tone);
+              setTestNote(result.tone === "error" ? result : null);
               setTestBusy(false);
             });
           }}
@@ -954,11 +952,11 @@ export function ResultsScreen() {
   );
   const campaignTemplate = templateLabel(state.campaign?.templateName || state.templates.find((item) => item.id === state.campaign?.templateId)?.name || "");
   useEffect(() => {
-    if (sample) inform("No sample message was delivered.", "sample-results");
+    if (sample) inform("No sample message was delivered.", "sample-results", "warn");
     if (state.campaign && campaignTemplate) inform(`This campaign uses ${campaignTemplate}.`, "campaign-template");
     if (report.unrecorded) {
       const count = report.unrecorded.contacted;
-      inform(`${count} contacted ${count === 1 ? "lead has" : "leads have"} no template recorded, so they stay out of the comparison.`, "template-unrecorded");
+      inform(`${count} contacted ${count === 1 ? "lead has" : "leads have"} no template recorded, so they stay out of the comparison.`, "template-unrecorded", "warn");
     }
     inform(
       sample

@@ -1,11 +1,10 @@
 import { useLayoutEffect, useState } from "react";
-import { toast } from "sonner";
 import { isWebApp } from "../lib/auth.ts";
 import type { StepId } from "../lib/types.ts";
 import { ConnectScreen, GenerateScreen, ImportScreen, MapScreen, MappingCheck, ResultsScreen, ReviewScreen, SendScreen, SettingsDrawer, STEP_ORDER, TemplateScreen } from "./screens.tsx";
 import { useOutreach } from "./store.tsx";
 import { StepBody } from "./step-frame.tsx";
-import { AppToaster } from "./toast.tsx";
+import { AppToaster, dismissToasts } from "./toast.tsx";
 import { Gem } from "./ui.tsx";
 
 function available(step: StepId, hasSheet: boolean, hasCampaign: boolean, hasApproved: boolean): boolean {
@@ -21,7 +20,7 @@ export function App() {
   const index = Math.max(0, STEP_ORDER.findIndex((step) => step.id === state.step));
   const hasApproved = Boolean(state.campaign?.prospects.some((prospect) => prospect.review === "approved"));
   useLayoutEffect(() => {
-    toast.dismiss();
+    dismissToasts();
   }, [state.step]);
   const screen = {
     connect: <ConnectScreen />,
