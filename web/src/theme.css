@@ -35,24 +35,76 @@ body {
 #root {
   position: relative;
   z-index: 1;
-  width: min(760px, calc(100% - 40px));
-  margin: 36px auto;
-  min-height: calc(100vh - 72px);
+  width: 100%;
+  margin: 0;
+  min-height: 100vh;
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.web-shell {
+  min-height: 100vh;
+}
+
+.web-shell .stage {
+  width: min(760px, calc(100% - 48px));
+  margin: 0 auto 32px;
   background: var(--bg);
-  border: 0;
   border-radius: 28px;
   box-shadow:
     0 1px 0 rgba(255, 253, 251, 0.8) inset,
     0 24px 60px rgba(48, 28, 10, 0.14);
 }
 
-.app {
-  min-height: calc(100vh - 72px);
+.web-shell[data-step="review"] {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
 }
 
-.app[data-step="review"] {
-  height: calc(100vh - 72px);
+.web-shell[data-step="review"] .stage {
+  width: min(880px, calc(100% - 48px));
+  margin-bottom: 20px;
   overflow: hidden;
+}
+
+.web-shell .top {
+  padding: 18px 28px 0;
+  background: transparent;
+}
+
+.web-shell .rail {
+  padding: 8px 28px 16px;
+  background: transparent;
+}
+
+.web-shell .rail-meta,
+.web-shell .track {
+  justify-content: flex-start;
+  gap: 12px;
+  width: min(880px, 100%);
+}
+
+.web-shell .stage > .notice,
+.web-shell .stage > .sheet-check {
+  margin: 20px 32px 0;
+}
+
+.web-shell.app[data-step="review"]:has(.review-screen.open-detail) .rail {
+  display: block;
+}
+
+.web-shell[data-step="review"] .main {
+  padding: 8px 28px 16px;
+}
+
+.web-shell .drawer {
+  width: min(760px, calc(100% - 48px));
+  margin: 0 auto 24px;
+  border: 0;
+  border-radius: 28px;
+  box-shadow: 0 24px 60px rgba(48, 28, 10, 0.14);
 }
 
 .mark-face { fill: #141210; }
@@ -375,24 +427,131 @@ textarea:focus,
 a { text-underline-offset: 3px; }
 
 @media (max-width: 720px) {
-  #root {
+  .web-shell .stage,
+  .web-shell[data-step="review"] .stage {
     width: 100%;
     margin: 0;
-    min-height: 100vh;
     border-radius: 0;
     box-shadow: none;
   }
 
-  .app { min-height: 100vh; }
-
-  .app[data-step="review"] { height: 100vh; }
-
-  .top,
-  .rail { padding-left: 20px; padding-right: 20px; }
+  .web-shell .top,
+  .web-shell .rail { padding-left: 16px; padding-right: 16px; }
 
   .main { padding-left: 20px; padding-right: 20px; }
 
   h1 { font-size: 32px; }
+}
+
+@media (min-width: 1080px) {
+  .web-shell[data-step="review"]:has(.open-detail) .stage {
+    width: auto;
+    margin: 0;
+    background: transparent;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .web-shell[data-step="review"]:has(.open-detail) .main {
+    display: grid;
+    grid-template-columns: minmax(220px, 280px) minmax(360px, 1fr) minmax(340px, 460px);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 20px;
+    width: 100%;
+    padding: 0 20px 20px;
+    background: transparent;
+    overflow: hidden;
+  }
+
+  .web-shell[data-step="review"]:has(.open-detail) .review-screen.open-detail,
+  .web-shell[data-step="review"]:has(.open-detail) .detail-sheet {
+    display: contents;
+  }
+
+  .web-shell[data-step="review"]:has(.open-detail) .lead-side {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: stretch;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    background: #fffdfb;
+    border-radius: 28px;
+    box-shadow: 0 24px 60px rgba(48, 28, 10, 0.14);
+    padding: 18px 18px 20px;
+  }
+
+  .web-shell[data-step="review"]:has(.open-detail) .review-column {
+    display: flex;
+    grid-column: 2;
+    grid-row: 1;
+    align-self: stretch;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: #fffdfb;
+    border-radius: 28px;
+    box-shadow: 0 24px 60px rgba(48, 28, 10, 0.14);
+    padding: 16px 16px 12px;
+  }
+
+  .web-shell[data-step="review"]:has(.open-detail) .split {
+    display: flex;
+    flex-direction: column;
+    grid-column: 3;
+    grid-row: 1;
+    align-self: stretch;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: #fffdfb;
+    border-radius: 28px;
+    box-shadow: 0 24px 60px rgba(48, 28, 10, 0.14);
+    padding: 16px;
+    height: auto;
+    max-height: none;
+  }
+
+  .web-shell[data-step="review"]:has(.open-detail) .review-column > .review-search {
+    display: block;
+  }
+
+  .web-shell[data-step="review"]:has(.open-detail) .review-column > .actions,
+  .web-shell[data-step="review"]:has(.open-detail) .dock .dock-filters {
+    display: flex;
+  }
+
+  .web-shell[data-step="review"]:has(.open-detail) .review-column > .review-list {
+    display: grid;
+  }
+
+  .web-shell[data-step="review"]:has(.open-detail) .detail-facts,
+  .web-shell[data-step="review"]:has(.open-detail) .mail-meta {
+    display: grid;
+    max-height: none;
+    overflow: visible;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    padding: 8px 0 0;
+    gap: 10px;
+  }
+
+  .web-shell[data-step="review"]:has(.open-detail) [data-action="toggle-contact"] {
+    display: none;
+  }
+
+  .web-shell[data-step="review"]:has(.open-detail) .email-card {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+
+  .web-shell[data-step="review"]:has(.open-detail) .lead-side .links {
+    display: grid;
+    gap: 6px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -577,6 +577,72 @@ export function ReviewScreen() {
 
   return (
     <section className={`review-screen${openRow ? " open-detail" : ""}${mailTall ? " mail-tall" : ""}`}>
+      {openRow && (
+        <aside className="detail-sheet" aria-label="Email details">
+          <div className="lead-side">
+            <div className="review-head">
+              <input
+                className="send-check"
+                type="checkbox"
+                checked={Boolean(openRow && isToContact(openRow.fields.status) && openRow.review === "approved" && openRow.send !== "sent")}
+                disabled={!openRow || !isToContact(openRow.fields.status) || openRow.send === "sent"}
+                aria-label={`Include ${openTitle} in the send`}
+                onChange={(event) => {
+                  if (!openRow || !isToContact(openRow.fields.status) || openRow.send === "sent") return;
+                  setMessage(setReview(openRow.id, event.target.checked ? "approved" : "pending", { subject, body }));
+                }}
+              />
+              <div className="detail-title">
+                <strong title={openTitle}>{openTitle}</strong>
+                <span className="sheet-line" title="Line on the Google Sheet">Row {openLine}</span>
+              </div>
+              <TextButton data-action="toggle-contact" onClick={() => setMailTall((open) => !open)}>{mailTall ? "Show contact" : "Full height"}</TextButton>
+              <TextButton onClick={() => setOpenId("")}>Close</TextButton>
+            </div>
+            <article className="card stack detail-facts">
+              <div className="detail-id">
+                <ValidityIcon status={openRow.validation.status} />
+                <p className="meta" title={openRow.to || "No email address"}>{[openPerson && openPerson !== openTitle ? openPerson : "", openRow.to || "No email address", sheetStatus(openRow)].filter(Boolean).join(" · ")}</p>
+              </div>
+              {detailFacts && <p className="meta">{detailFacts}</p>}
+              {!!links.length && (
+                <div className="links">
+                  {links.map(([label, href]) => <a key={label} href={href} target="_blank" rel="noreferrer">{label}</a>)}
+                </div>
+              )}
+              {openRow.validation.status !== "valid" && openRow.validation.reason && <p className="samples">{openRow.validation.reason}</p>}
+              {!!openRow.warnings.length && <ul className="warning-list">{openRow.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
+            </article>
+          </div>
+          <div className="split">
+            <article className="card stack email-card">
+              <SenderNameField />
+              <div className="mail-meta">
+                <Field label="To"><input value={openRow.to} readOnly /></Field>
+                <Field label="Subject"><input value={subject} onChange={(event) => setSubject(event.target.value)} onBlur={saveEdits} /></Field>
+              </div>
+              <div className="field-message">
+                <MailEditor
+                  label="Message"
+                  value={body}
+                  onInput={setBody}
+                  onCommit={(next) => {
+                    setBody(next);
+                    updateProspect(openRow.id, { subject, body: next });
+                  }}
+                />
+                {state.settings.signatureHtml && (
+                  <div className="signature-fold">
+                    <TextButton data-action="toggle-signature" onClick={() => setShowSignature((open) => !open)}>{showSignature ? "Hide signature" : "Show signature"}</TextButton>
+                    {showSignature && <div className="signature-preview" dangerouslySetInnerHTML={{ __html: sanitizeMailHtml(state.settings.signatureHtml) }} />}
+                  </div>
+                )}
+              </div>
+            </article>
+          </div>
+        </aside>
+      )}
+      <div className="review-column">
       <div className="review-search">
         <input
           type="search"
@@ -655,69 +721,6 @@ export function ReviewScreen() {
         })}
         {!visible.length && <p className="lede">{query.trim() ? "No leads match that search." : "No rows with this status."}</p>}
       </div>
-      {openRow && (
-        <aside className="detail-sheet" aria-label="Email details">
-          <div className="review-head">
-            <input
-              className="send-check"
-              type="checkbox"
-              checked={Boolean(openRow && isToContact(openRow.fields.status) && openRow.review === "approved" && openRow.send !== "sent")}
-              disabled={!openRow || !isToContact(openRow.fields.status) || openRow.send === "sent"}
-              aria-label={`Include ${openTitle} in the send`}
-              onChange={(event) => {
-                if (!openRow || !isToContact(openRow.fields.status) || openRow.send === "sent") return;
-                setMessage(setReview(openRow.id, event.target.checked ? "approved" : "pending", { subject, body }));
-              }}
-            />
-            <div className="detail-title">
-              <strong title={openTitle}>{openTitle}</strong>
-              <span className="sheet-line" title="Line on the Google Sheet">Row {openLine}</span>
-            </div>
-            <TextButton onClick={() => setMailTall((open) => !open)}>{mailTall ? "Show contact" : "Full height"}</TextButton>
-            <TextButton onClick={() => setOpenId("")}>Close</TextButton>
-          </div>
-          <div className="split">
-            <article className="card stack detail-facts">
-              <div className="detail-id">
-                <ValidityIcon status={openRow.validation.status} />
-                <p className="meta" title={openRow.to || "No email address"}>{[openPerson && openPerson !== openTitle ? openPerson : "", openRow.to || "No email address", sheetStatus(openRow)].filter(Boolean).join(" · ")}</p>
-              </div>
-              {detailFacts && <p className="meta">{detailFacts}</p>}
-              {!!links.length && (
-                <div className="links">
-                  {links.map(([label, href]) => <a key={label} href={href} target="_blank" rel="noreferrer">{label}</a>)}
-                </div>
-              )}
-              {openRow.validation.status !== "valid" && openRow.validation.reason && <p className="samples">{openRow.validation.reason}</p>}
-              {!!openRow.warnings.length && <ul className="warning-list">{openRow.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
-            </article>
-            <article className="card stack email-card">
-              <SenderNameField />
-              <div className="mail-meta">
-                <Field label="To"><input value={openRow.to} readOnly /></Field>
-                <Field label="Subject"><input value={subject} onChange={(event) => setSubject(event.target.value)} onBlur={saveEdits} /></Field>
-              </div>
-              <div className="field-message">
-                <MailEditor
-                  label="Message"
-                  value={body}
-                  onInput={setBody}
-                  onCommit={(next) => {
-                    setBody(next);
-                    updateProspect(openRow.id, { subject, body: next });
-                  }}
-                />
-                {state.settings.signatureHtml && (
-                  <div className="signature-fold">
-                    <TextButton data-action="toggle-signature" onClick={() => setShowSignature((open) => !open)}>{showSignature ? "Hide signature" : "Show signature"}</TextButton>
-                    {showSignature && <div className="signature-preview" dangerouslySetInnerHTML={{ __html: sanitizeMailHtml(state.settings.signatureHtml) }} />}
-                  </div>
-                )}
-              </div>
-            </article>
-          </div>
-        </aside>
-      )}
       <div className="dock">
         <div className="chips dock-filters" role="group" aria-label="Filter by status">
           <button type="button" className={statusFilter === "all" ? "chip on" : "chip"} onClick={() => updateSettings({ reviewFilter: "all" })}>All {prospects.length}</button>
@@ -751,6 +754,7 @@ export function ReviewScreen() {
             {unconfirmed ? "Resolve the paused send" : willSendCount === 1 ? "Add 1 lead to the queue" : `Add ${willSendCount} leads to the queue`}
           </Primary>
         )}
+      </div>
       </div>
     </section>
   );

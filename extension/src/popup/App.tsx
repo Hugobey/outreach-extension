@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState } from "react";
 import { toast } from "sonner";
+import { isWebApp } from "../lib/auth.ts";
 import type { StepId } from "../lib/types.ts";
 import { ConnectScreen, GenerateScreen, ImportScreen, MapScreen, MappingCheck, ResultsScreen, ReviewScreen, SendScreen, SettingsDrawer, STEP_ORDER, TemplateScreen } from "./screens.tsx";
 import { useOutreach } from "./store.tsx";
@@ -34,7 +35,7 @@ export function App() {
   }[state.step];
 
   return (
-    <div className="app" data-step={state.step}>
+    <div className={isWebApp() ? "app web-shell" : "app"} data-step={state.step}>
       <header className="top">
         <div className="brand">
           <Gem />
@@ -71,11 +72,13 @@ export function App() {
           ))}
         </ol>
       </nav>
-      {notice && notice.tone !== "info" && (
-        <p className={`notice ${notice.tone}`} role={notice.tone === "error" ? "alert" : "status"}>{notice.text}</p>
-      )}
-      <MappingCheck />
-      <StepBody step={state.step}>{screen}</StepBody>
+      <div className="stage">
+        {notice && notice.tone !== "info" && (
+          <p className={`notice ${notice.tone}`} role={notice.tone === "error" ? "alert" : "status"}>{notice.text}</p>
+        )}
+        <MappingCheck />
+        <StepBody step={state.step}>{screen}</StepBody>
+      </div>
       {settingsOpen && <SettingsDrawer onClose={() => setSettingsOpen(false)} />}
       <AppToaster />
     </div>
