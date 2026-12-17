@@ -499,15 +499,6 @@ function PenIcon() {
   );
 }
 
-function SearchIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-      <circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" strokeWidth="1.8" />
-      <path d="M15.5 15.5 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    </svg>
-  );
-}
-
 export function ReviewScreen() {
   const { state, updateProspect, setReview, approveMany, holdMany, refreshFromSheet, go, busy, updateSettings } = useOutreach();
   const prospects = state.campaign?.prospects ?? [];
@@ -516,18 +507,7 @@ export function ReviewScreen() {
   const [mailTall, setMailTall] = useState(true);
   const [showSignature, setShowSignature] = useState(false);
   const [query, setQuery] = useState("");
-  const [searchOpen, setSearchOpen] = useState(false);
-  const searchRef = useRef<HTMLInputElement>(null);
   const [expandedId, setExpandedId] = useState("");
-  const searchShown = searchOpen || query.trim().length > 0;
-  function toggleSearch() {
-    if (searchShown && !query.trim()) {
-      setSearchOpen(false);
-      return;
-    }
-    setSearchOpen(true);
-    requestAnimationFrame(() => searchRef.current?.focus());
-  }
   const statuses = useMemo(() => {
     const counts = new Map<string, number>();
     for (const item of prospects) counts.set(sheetStatus(item), (counts.get(sheetStatus(item)) ?? 0) + 1);
@@ -664,34 +644,29 @@ export function ReviewScreen() {
       )}
       <div className="review-column">
       <div className="review-toolbar">
-        <div className={`review-search${searchShown ? " open" : ""}`}>
-          <button
-            type="button"
-            className="review-search-toggle"
-            aria-label="Search leads"
-            aria-expanded={searchShown}
-            onClick={toggleSearch}
-          >
-            <SearchIcon />
-          </button>
-          <div className="review-search-field" inert={!isWebApp() || searchShown ? undefined : true}>
-            <input
-              ref={searchRef}
-              type="search"
-              value={query}
-              placeholder="Search email, name, or app"
-              aria-label="Search email, name, or app"
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape" && !query.trim()) setSearchOpen(false);
-              }}
-            />
-          </div>
+        <div className="review-search">
+          <input
+            type="search"
+            value={query}
+            placeholder="Search email, name, or app"
+            aria-label="Search email, name, or app"
+            onChange={(event) => setQuery(event.target.value)}
+          />
         </div>
-        <div className="actions">
-          <Quiet data-action="mark-shown" onClick={() => reportBatch(approveMany(shownIds))}>Mark shown to send</Quiet>
-          <Quiet data-action="clear-shown" onClick={() => reportBatch(holdMany(shownIds))}>Clear shown</Quiet>
-          {state.sheet?.mode === "live" && <Quiet data-action="refresh-sheet" disabled={Boolean(busy)} onClick={() => void refreshFromSheet()}>{busy || "Update from sheet"}</Quiet>}
+        <div className="review-controls">
+          <div className="chips dock-filters" role="group" aria-label="Filter by status">
+            <button type="button" className={statusFilter === "all" ? "chip on" : "chip"} onClick={() => updateSettings({ reviewFilter: "all" })}>All {prospects.length}</button>
+            {statuses.map(([label, count]) => (
+              <button key={label} type="button" className={statusFilter === label ? "chip on" : "chip"} onClick={() => updateSettings({ reviewFilter: label })}>
+                {label} {count}
+              </button>
+            ))}
+          </div>
+          <div className="actions">
+            <Quiet data-action="mark-shown" onClick={() => reportBatch(approveMany(shownIds))}>Mark shown to send</Quiet>
+            <Quiet data-action="clear-shown" onClick={() => reportBatch(holdMany(shownIds))}>Clear shown</Quiet>
+            {state.sheet?.mode === "live" && <Quiet data-action="refresh-sheet" disabled={Boolean(busy)} onClick={() => void refreshFromSheet()}>{busy || "Update from sheet"}</Quiet>}
+          </div>
         </div>
       </div>
       <div className="review-list">
@@ -759,14 +734,6 @@ export function ReviewScreen() {
         {!visible.length && <p className="lede">{query.trim() ? "No leads match that search." : "No rows with this status."}</p>}
       </div>
       <div className="dock">
-        <div className="chips dock-filters" role="group" aria-label="Filter by status">
-          <button type="button" className={statusFilter === "all" ? "chip on" : "chip"} onClick={() => updateSettings({ reviewFilter: "all" })}>All {prospects.length}</button>
-          {statuses.map(([label, count]) => (
-            <button key={label} type="button" className={statusFilter === label ? "chip on" : "chip"} onClick={() => updateSettings({ reviewFilter: label })}>
-              {label} {count}
-            </button>
-          ))}
-        </div>
         {message && <p className="notice warn" role="status">{message}</p>}
         {unconfirmed && (
           <p className="notice warn" role="status">
@@ -774,23 +741,13 @@ export function ReviewScreen() {
           </p>
         )}
         {state.sheetChanges.length > 0 && <p className="notice warn" role="status">The sheet changed. Confirm the mapping before queueing.</p>}
-        {openRow ? (
-          <Primary
-            data-action="select-lead"
-            disabled={!isToContact(openRow.fields.status) || openRow.send === "sent"}
-            onClick={() => {
-              const result = setReview(openRow.id, "approved", { subject, body });
-              setMessage(result);
-              if (!result) setOpenId("");
-            }}
-          >
-            Select lead
-          </Primary>
-        ) : (
-          <Primary data-action="to-send" disabled={willSendCount === 0 || state.sheetChanges.length > 0} onClick={() => go("send")}>
-            {unconfirmed ? "Resolve the paused send" : willSendCount === 1 ? "Add 1 lead to the queue" : `Add ${willSendCount} leads to the queue`}
-          </Primary>
-        )}
+        <Primary
+          data-action="to-send"
+          disabled={state.sheetChanges.length > 0 || (!unconfirmed && willSendCount === 0)}
+          onClick={() => go("send")}
+        >
+          {unconfirmed ? "Resolve the paused send" : willSendCount === 1 ? "Add 1 lead to the queue" : `Add ${willSendCount} leads to the queue`}
+        </Primary>
       </div>
       </div>
     </section>

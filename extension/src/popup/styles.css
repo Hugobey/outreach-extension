@@ -339,8 +339,7 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 }
 
 .review-screen.open-detail .review-column > .review-toolbar,
-.review-screen.open-detail .review-column > .review-list,
-.review-screen.open-detail .dock .dock-filters {
+.review-screen.open-detail .review-column > .review-list {
   display: none;
 }
 
@@ -349,24 +348,27 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
   flex-direction: column;
   align-items: stretch;
   gap: 8px;
+  flex: none;
 }
 
-.review-search {
+.review-search { min-width: 0; }
+
+.review-search input {
+  width: 100%;
+  padding: 8px 10px;
+}
+
+.review-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
 
-.review-search-toggle { display: none; }
+.review-controls .dock-filters { flex: 1 1 160px; }
 
-.review-search-field { flex: 1; min-width: 0; }
-
-.review-search-field input { width: 100%; }
-
-.review-search input {
-  padding: 8px 10px;
-}
+.review-controls .actions { flex: 1 1 auto; }
 
 .review-screen.open-detail {
   height: 100%;

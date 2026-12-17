@@ -79,7 +79,7 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 12px var(--pad) var(--pad);
+  padding: 4px var(--pad) 8px;
   background: transparent;
 }
 
@@ -89,15 +89,12 @@ body {
   width: auto;
 }
 
-.web-shell .track {
-  width: min(560px, 100%);
-  margin-top: 10px;
-}
+.web-shell .track { display: none; }
 
 .web-shell .step-list {
   width: 100%;
   justify-content: safe center;
-  margin-top: 16px;
+  margin-top: 8px;
 }
 
 .web-shell .stage > .notice,
@@ -114,21 +111,34 @@ body {
   padding: var(--pad);
 }
 
-.web-shell .review-column { gap: 16px; }
+.web-shell .review-column {
+  gap: 16px;
+  min-height: 0;
+}
 
 .web-shell .review-toolbar {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
+  flex: none;
+  flex-direction: column;
+  align-items: stretch;
   gap: 12px;
 }
 
-.web-shell .lead-side { gap: 16px; }
+.web-shell .review-search,
+.web-shell .review-search input { width: 100%; }
 
-.web-shell .review-toolbar .actions {
+.web-shell .review-search input { height: 44px; }
+
+.web-shell .review-controls {
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.web-shell .review-controls .actions {
   flex: none;
   flex-wrap: wrap;
   gap: 8px;
+  margin-inline-start: auto;
 }
 
 .web-shell .review-toolbar .actions > .quiet {
@@ -137,50 +147,23 @@ body {
   min-height: 44px;
 }
 
-.web-shell .review-search,
-.web-shell .review-search.open { flex: 0 0 auto; }
+.web-shell .dock > .primary { width: 100%; }
 
-.web-shell .review-search-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
+.web-shell .review-list {
+  min-height: 0;
+  overflow: auto;
+}
+
+.web-shell .dock {
   flex: none;
-  border-radius: 999px;
-  border: 1px solid rgba(20, 18, 16, 0.14);
-  background: #fffdfb;
-  color: #141210;
+  position: static;
+  background: transparent;
+  border-top: 0;
+  padding-top: 0;
+  padding-bottom: 0;
 }
 
-.web-shell .review-search-toggle:hover { background: #f6f0e8; }
-
-.web-shell .review-search-toggle:active { transform: scale(0.98); }
-
-.web-shell .review-search.open .review-search-toggle {
-  background: #141210;
-  color: #fffdfb;
-  border-color: #141210;
-}
-
-.web-shell .review-search-field {
-  flex: none;
-  width: 0;
-  opacity: 0;
-  overflow: hidden;
-  transition: width 150ms cubic-bezier(0.2, 0, 0, 1), opacity 150ms ease;
-}
-
-.web-shell .review-search.open .review-search-field {
-  width: min(280px, 36vw);
-  opacity: 1;
-  transition-duration: 250ms, 200ms;
-}
-
-.web-shell .review-search-field input {
-  width: min(280px, 36vw);
-  height: 44px;
-}
+.web-shell .lead-side { gap: 16px; }
 
 .web-shell .drawer {
   width: min(760px, calc(100% - 48px));
@@ -596,7 +579,8 @@ a { text-underline-offset: 3px; }
   }
 
   .web-shell[data-step="review"]:has(.open-detail) .review-column > .review-toolbar,
-  .web-shell[data-step="review"]:has(.open-detail) .dock .dock-filters {
+  .web-shell[data-step="review"]:has(.open-detail) .review-controls,
+  .web-shell[data-step="review"]:has(.open-detail) .dock-filters {
     display: flex;
   }
 
@@ -641,5 +625,4 @@ a { text-underline-offset: 3px; }
   .primary,
   .quiet,
   .step-list button { animation: none; transition: none; }
-  .web-shell .review-search-field { transition: opacity 150ms ease; }
 }
