@@ -338,12 +338,31 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
   display: contents;
 }
 
-.review-screen.open-detail .review-column > .review-search,
-.review-screen.open-detail .review-column > .actions,
+.review-screen.open-detail .review-column > .review-toolbar,
 .review-screen.open-detail .review-column > .review-list,
 .review-screen.open-detail .dock .dock-filters {
   display: none;
 }
+
+.review-toolbar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.review-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.review-search-toggle { display: none; }
+
+.review-search-field { flex: 1; min-width: 0; }
+
+.review-search-field input { width: 100%; }
 
 .review-search input {
   padding: 8px 10px;

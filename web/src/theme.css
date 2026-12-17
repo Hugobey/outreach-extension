@@ -44,12 +44,13 @@ body {
 }
 
 .web-shell {
+  --pad: 24px;
   min-height: 100vh;
 }
 
 .web-shell .stage {
-  width: min(760px, calc(100% - 48px));
-  margin: 0 auto 32px;
+  width: min(760px, calc(100% - 2 * var(--pad)));
+  margin: 0 auto var(--pad);
   background: var(--bg);
   border-radius: 28px;
   box-shadow:
@@ -64,39 +65,121 @@ body {
 }
 
 .web-shell[data-step="review"] .stage {
-  width: min(880px, calc(100% - 48px));
-  margin-bottom: 20px;
+  width: min(880px, calc(100% - 2 * var(--pad)));
+  margin-bottom: var(--pad);
   overflow: hidden;
 }
 
 .web-shell .top {
-  padding: 18px 28px 0;
+  padding: var(--pad) var(--pad) 0;
   background: transparent;
 }
 
 .web-shell .rail {
-  padding: 8px 28px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 12px var(--pad) var(--pad);
   background: transparent;
 }
 
-.web-shell .rail-meta,
-.web-shell .track {
-  justify-content: flex-start;
+.web-shell .rail-meta {
+  justify-content: center;
   gap: 12px;
-  width: min(880px, 100%);
+  width: auto;
+}
+
+.web-shell .track {
+  width: min(560px, 100%);
+  margin-top: 10px;
+}
+
+.web-shell .step-list {
+  width: 100%;
+  justify-content: safe center;
+  margin-top: 16px;
 }
 
 .web-shell .stage > .notice,
 .web-shell .stage > .sheet-check {
-  margin: 20px 32px 0;
+  margin: var(--pad) var(--pad) 0;
 }
 
 .web-shell.app[data-step="review"]:has(.review-screen.open-detail) .rail {
   display: block;
 }
 
+.web-shell .main,
 .web-shell[data-step="review"] .main {
-  padding: 8px 28px 16px;
+  padding: var(--pad);
+}
+
+.web-shell .review-column { gap: 16px; }
+
+.web-shell .review-toolbar {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.web-shell .lead-side { gap: 16px; }
+
+.web-shell .review-toolbar .actions {
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.web-shell .review-toolbar .actions > .quiet {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 44px;
+}
+
+.web-shell .review-search,
+.web-shell .review-search.open { flex: 0 0 auto; }
+
+.web-shell .review-search-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 999px;
+  border: 1px solid rgba(20, 18, 16, 0.14);
+  background: #fffdfb;
+  color: #141210;
+}
+
+.web-shell .review-search-toggle:hover { background: #f6f0e8; }
+
+.web-shell .review-search-toggle:active { transform: scale(0.98); }
+
+.web-shell .review-search.open .review-search-toggle {
+  background: #141210;
+  color: #fffdfb;
+  border-color: #141210;
+}
+
+.web-shell .review-search-field {
+  flex: none;
+  width: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition: width 150ms cubic-bezier(0.2, 0, 0, 1), opacity 150ms ease;
+}
+
+.web-shell .review-search.open .review-search-field {
+  width: min(280px, 36vw);
+  opacity: 1;
+  transition-duration: 250ms, 200ms;
+}
+
+.web-shell .review-search-field input {
+  width: min(280px, 36vw);
+  height: 44px;
 }
 
 .web-shell .drawer {
@@ -454,11 +537,11 @@ a { text-underline-offset: 3px; }
 
   .web-shell[data-step="review"]:has(.open-detail) .main {
     display: grid;
-    grid-template-columns: minmax(220px, 280px) minmax(360px, 1fr) minmax(340px, 460px);
+    grid-template-columns: minmax(240px, 1fr) minmax(440px, 720px) minmax(240px, 1fr);
     grid-template-rows: minmax(0, 1fr);
-    gap: 20px;
+    gap: var(--pad);
     width: 100%;
-    padding: 0 20px 20px;
+    padding: 0 var(--pad) var(--pad);
     background: transparent;
     overflow: hidden;
   }
@@ -478,7 +561,7 @@ a { text-underline-offset: 3px; }
     background: #fffdfb;
     border-radius: 28px;
     box-shadow: 0 24px 60px rgba(48, 28, 10, 0.14);
-    padding: 18px 18px 20px;
+    padding: var(--pad);
   }
 
   .web-shell[data-step="review"]:has(.open-detail) .review-column {
@@ -492,7 +575,7 @@ a { text-underline-offset: 3px; }
     background: #fffdfb;
     border-radius: 28px;
     box-shadow: 0 24px 60px rgba(48, 28, 10, 0.14);
-    padding: 16px 16px 12px;
+    padding: var(--pad);
   }
 
   .web-shell[data-step="review"]:has(.open-detail) .split {
@@ -507,16 +590,12 @@ a { text-underline-offset: 3px; }
     background: #fffdfb;
     border-radius: 28px;
     box-shadow: 0 24px 60px rgba(48, 28, 10, 0.14);
-    padding: 16px;
+    padding: var(--pad);
     height: auto;
     max-height: none;
   }
 
-  .web-shell[data-step="review"]:has(.open-detail) .review-column > .review-search {
-    display: block;
-  }
-
-  .web-shell[data-step="review"]:has(.open-detail) .review-column > .actions,
+  .web-shell[data-step="review"]:has(.open-detail) .review-column > .review-toolbar,
   .web-shell[data-step="review"]:has(.open-detail) .dock .dock-filters {
     display: flex;
   }
@@ -533,8 +612,8 @@ a { text-underline-offset: 3px; }
     background: transparent;
     border: 0;
     box-shadow: none;
-    padding: 8px 0 0;
-    gap: 10px;
+    padding: 0;
+    gap: 12px;
   }
 
   .web-shell[data-step="review"]:has(.open-detail) [data-action="toggle-contact"] {
@@ -562,4 +641,5 @@ a { text-underline-offset: 3px; }
   .primary,
   .quiet,
   .step-list button { animation: none; transition: none; }
+  .web-shell .review-search-field { transition: opacity 150ms ease; }
 }

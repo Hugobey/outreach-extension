@@ -499,6 +499,15 @@ function PenIcon() {
   );
 }
 
+function SearchIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+      <circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M15.5 15.5 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function ReviewScreen() {
   const { state, updateProspect, setReview, approveMany, holdMany, refreshFromSheet, go, busy, updateSettings } = useOutreach();
   const prospects = state.campaign?.prospects ?? [];
@@ -507,7 +516,18 @@ export function ReviewScreen() {
   const [mailTall, setMailTall] = useState(true);
   const [showSignature, setShowSignature] = useState(false);
   const [query, setQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
   const [expandedId, setExpandedId] = useState("");
+  const searchShown = searchOpen || query.trim().length > 0;
+  function toggleSearch() {
+    if (searchShown && !query.trim()) {
+      setSearchOpen(false);
+      return;
+    }
+    setSearchOpen(true);
+    requestAnimationFrame(() => searchRef.current?.focus());
+  }
   const statuses = useMemo(() => {
     const counts = new Map<string, number>();
     for (const item of prospects) counts.set(sheetStatus(item), (counts.get(sheetStatus(item)) ?? 0) + 1);
@@ -643,19 +663,36 @@ export function ReviewScreen() {
         </aside>
       )}
       <div className="review-column">
-      <div className="review-search">
-        <input
-          type="search"
-          value={query}
-          placeholder="Search email, name, or app"
-          aria-label="Search email, name, or app"
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      </div>
-      <div className="actions">
-        <Quiet data-action="mark-shown" onClick={() => reportBatch(approveMany(shownIds))}>Mark shown to send</Quiet>
-        <Quiet data-action="clear-shown" onClick={() => reportBatch(holdMany(shownIds))}>Clear shown</Quiet>
-        {state.sheet?.mode === "live" && <Quiet data-action="refresh-sheet" disabled={Boolean(busy)} onClick={() => void refreshFromSheet()}>{busy || "Update from sheet"}</Quiet>}
+      <div className="review-toolbar">
+        <div className={`review-search${searchShown ? " open" : ""}`}>
+          <button
+            type="button"
+            className="review-search-toggle"
+            aria-label="Search leads"
+            aria-expanded={searchShown}
+            onClick={toggleSearch}
+          >
+            <SearchIcon />
+          </button>
+          <div className="review-search-field" inert={!isWebApp() || searchShown ? undefined : true}>
+            <input
+              ref={searchRef}
+              type="search"
+              value={query}
+              placeholder="Search email, name, or app"
+              aria-label="Search email, name, or app"
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && !query.trim()) setSearchOpen(false);
+              }}
+            />
+          </div>
+        </div>
+        <div className="actions">
+          <Quiet data-action="mark-shown" onClick={() => reportBatch(approveMany(shownIds))}>Mark shown to send</Quiet>
+          <Quiet data-action="clear-shown" onClick={() => reportBatch(holdMany(shownIds))}>Clear shown</Quiet>
+          {state.sheet?.mode === "live" && <Quiet data-action="refresh-sheet" disabled={Boolean(busy)} onClick={() => void refreshFromSheet()}>{busy || "Update from sheet"}</Quiet>}
+        </div>
       </div>
       <div className="review-list">
         {visible.map((item) => {
