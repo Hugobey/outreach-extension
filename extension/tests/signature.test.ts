@@ -7,6 +7,10 @@ test("a Gmail signature keeps its font and picture", () => {
   const clean = sanitizeMailHtml(imported);
   assert.match(clean, /face="georgia, serif"/);
   assert.match(clean, /https:\/\/lh3\.googleusercontent\.com\/a\/logo\.png/);
+  assert.match(clean, /referrerpolicy="no-referrer"/);
+  assert.match(clean, /style="width:96px;height:96px;"/);
+  const sized = sanitizeMailHtml('<img width="72" height="72" src="https://ci3.googleusercontent.com/mail-sig/logo" style="margin-right:0px">');
+  assert.match(sized, /style="width:72px;height:72px;margin-right:0px"/);
   assert.doesNotMatch(clean, /script|javascript:/i);
   assert.equal(usableSenderName("Moi"), "");
   assert.equal(usableSenderName("me"), "");

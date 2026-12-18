@@ -23,6 +23,17 @@ export function sanitizeMailHtml(input: string): string {
       : /^(https:\/\/|mailto:)/i.test(value);
     return allowed ? match : "";
   });
+  html = html.replace(/<img\b[^>]*>/gi, (tag) => {
+    if (!/\ssrc\s*=/i.test(tag)) return tag;
+    let next = /referrerpolicy\s*=/i.test(tag) ? tag : tag.replace(/<img\b/i, '<img referrerpolicy="no-referrer"');
+    const width = /\swidth\s*=\s*["']?(\d+)/i.exec(next)?.[1];
+    const height = /\sheight\s*=\s*["']?(\d+)/i.exec(next)?.[1];
+    if (!width || !height || /style\s*=\s*["'][^"']*\b(?:width|height)\s*:/i.test(next)) return next;
+    const size = `width:${width}px;height:${height}px;`;
+    if (/style\s*=\s*"/i.test(next)) return next.replace(/style\s*=\s*"/i, `style="${size}`);
+    if (/style\s*=\s*'/i.test(next)) return next.replace(/style\s*=\s*'/i, `style='${size}`);
+    return next.replace(/<img\b/i, `<img style="${size}"`);
+  });
   return html.trim();
 }
 
